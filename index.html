@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Timeline Visualizer</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg-primary: #0f1419; --bg-secondary: #1a1f26; --bg-tertiary: #252b33; --bg-hover: #2d353f;
+      --text-primary: #e7e9ea; --text-secondary: #8b98a5; --text-muted: #6b7280;
+      --border-color: #2f3336; --accent-primary: #3b82f6; --accent-secondary: #60a5fa;
+      --success: #22c55e; --danger: #ef4444; --track-color: #374151;
+      --shadow-color: rgba(0,0,0,0.3); --tooltip-bg: rgba(15, 20, 25, 0.85);
+    }
+    [data-mode="light"] {
+      --bg-primary: #FAF9F6; --bg-secondary: #FFFFFE; --bg-tertiary: #F5F4F1; --bg-hover: #EEEDEA;
+      --text-primary: #2d3748; --text-secondary: #4a5568; --text-muted: #8b9099;
+      --border-color: #e8e6e1; --track-color: #c9c5bc; --shadow-color: rgba(0,0,0,0.08);
+      --tooltip-bg: rgba(253, 252, 250, 0.97);
+    }
+    [data-theme="blue"] { --accent-primary: #3b82f6; --accent-secondary: #60a5fa; }
+    [data-theme="purple"] { --accent-primary: #8b5cf6; --accent-secondary: #a78bfa; }
+    [data-theme="green"] { --accent-primary: #10b981; --accent-secondary: #34d399; }
+    [data-theme="orange"] { --accent-primary: #f97316; --accent-secondary: #fb923c; }
+    [data-theme="pink"] { --accent-primary: #ec4899; --accent-secondary: #f472b6; }
+    [data-theme="teal"] { --accent-primary: #14b8a6; --accent-secondary: #2dd4bf; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg-primary); color: var(--text-primary); min-height: 100vh; overflow: hidden; transition: background 0.3s, color 0.3s; }
+    #root { display: flex; flex-direction: column; height: 100vh; }
+    .header { height: 56px; background: var(--bg-secondary); border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; padding: 0 20px; flex-shrink: 0; z-index: 100; }
+    .logo { font-size: 1.25rem; font-weight: 600; }
+    .header-center { display: flex; align-items: center; gap: 20px; }
+    .header-actions { display: flex; align-items: center; gap: 8px; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; font-size: 0.875rem; font-weight: 500; border: none; border-radius: 8px; cursor: pointer; transition: all 150ms; }
+    .btn-primary { background: var(--accent-primary); color: white; }
+    .btn-primary:hover { background: var(--accent-secondary); }
+    .btn-secondary { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); }
+    .btn-secondary:hover { background: var(--bg-hover); }
+    .btn-icon { width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: transparent; color: var(--text-secondary); border: none; cursor: pointer; }
+    .btn-icon:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+    .btn-icon.active { background: var(--bg-tertiary); color: var(--accent-primary); }
+    .view-toggle { display: flex; align-items: center; gap: 6px; padding: 4px; background: var(--bg-tertiary); border-radius: 6px; }
+    .view-toggle-label { font-size: 0.75rem; color: var(--text-muted); padding: 0 8px; }
+    .view-toggle-btn { padding: 6px 12px; font-size: 0.75rem; border: none; background: transparent; color: var(--text-secondary); border-radius: 4px; cursor: pointer; transition: all 150ms; }
+    .view-toggle-btn.active { background: var(--accent-primary); color: white; }
+    .view-toggle-btn:hover:not(.active) { background: var(--bg-hover); }
+    .main-container { display: flex; flex: 1; overflow: hidden; position: relative; min-height: 0; }
+    .left-sidebar { width: 280px; background: var(--bg-secondary); border-right: 1px solid var(--border-color); display: flex; flex-direction: column; flex-shrink: 0; overflow-y: auto; transition: margin-left 0.3s, opacity 0.3s; }
+    .left-sidebar.collapsed { margin-left: -280px; opacity: 0; pointer-events: none; }
+    .sidebar-toggle { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 24px; height: 64px; background: var(--bg-secondary); border: 1px solid var(--border-color); border-left: none; border-radius: 0 8px 8px 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; z-index: 60; transition: left 0.3s; }
+    .sidebar-toggle:hover { background: var(--bg-tertiary); }
+    .sidebar-toggle-arrow { font-size: 12px; color: var(--text-muted); }
+    .sidebar-toggle-shortcut { font-size: 9px; color: var(--text-muted); }
+    .left-sidebar:not(.collapsed) + .sidebar-toggle { left: 280px; }
+    .sidebar-section { padding: 16px; border-bottom: 1px solid var(--border-color); }
+    .sidebar-title { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); margin-bottom: 12px; }
+    .legend-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; cursor: pointer; transition: all 150ms; margin-bottom: 4px; }
+    .legend-item:hover { background: var(--bg-tertiary); }
+    .legend-item.inactive { opacity: 0.4; }
+    .legend-shape { width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .legend-shape-bar { width: 18px; height: 8px; border-radius: 2px; background: var(--text-muted); }
+    .legend-shape-diamond { width: 10px; height: 10px; background: var(--text-muted); transform: rotate(45deg); border-radius: 2px; }
+    .legend-shape-bar.striped { background: repeating-linear-gradient(135deg, var(--text-muted), var(--text-muted) 2px, transparent 2px, transparent 4px); }
+    .legend-divider { height: 1px; background: var(--border-color); margin: 8px 0; }
+    .legend-subtitle { font-size: 0.65rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin: 8px 0 4px 0; }
+    .legend-color { width: 14px; height: 14px; border-radius: 4px; flex-shrink: 0; }
+    .legend-label { font-size: 0.875rem; flex: 1; }
+    .legend-count { font-size: 0.75rem; color: var(--text-muted); background: var(--bg-tertiary); padding: 2px 6px; border-radius: 4px; }
+    .filter-group { margin-bottom: 16px; }
+    .filter-group-title { font-size: 0.8rem; font-weight: 500; color: var(--text-secondary); margin-bottom: 8px; }
+    .filter-option { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 4px; cursor: pointer; margin-bottom: 2px; }
+    .filter-option:hover { background: var(--bg-tertiary); }
+    .filter-checkbox { width: 16px; height: 16px; border: 2px solid var(--border-color); border-radius: 4px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .filter-checkbox.checked { background: var(--accent-primary); border-color: var(--accent-primary); }
+    .filter-checkbox.checked::after { content: '✓'; color: white; font-size: 10px; }
+    .filter-label { font-size: 0.8rem; }
+    .filter-color { width: 10px; height: 10px; border-radius: 2px; margin-left: auto; }
+    .date-filter { display: flex; flex-direction: column; gap: 8px; }
+    .date-input-label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; }
+    .date-input { display: flex; gap: 8px; }
+    .date-input select { flex: 1; padding: 6px 8px; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-primary); font-size: 0.8rem; }
+    .date-input select:disabled { opacity: 0.5; cursor: not-allowed; }
+    .year-range-slider { position: relative; height: 36px; margin: 8px 0; }
+    .year-range-track { position: absolute; top: 50%; left: 0; right: 0; height: 4px; background: var(--bg-tertiary); border-radius: 2px; transform: translateY(-50%); }
+    .year-range-fill { position: absolute; top: 50%; height: 4px; background: var(--accent-primary); border-radius: 2px; transform: translateY(-50%); }
+    .year-range-input { position: absolute; top: 0; width: 100%; height: 100%; -webkit-appearance: none; appearance: none; background: transparent; pointer-events: none; }
+    .year-range-input::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; background: var(--accent-primary); border: 2px solid var(--bg-secondary); border-radius: 50%; cursor: pointer; pointer-events: auto; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+    .year-range-input::-moz-range-thumb { width: 18px; height: 18px; background: var(--accent-primary); border: 2px solid var(--bg-secondary); border-radius: 50%; cursor: pointer; pointer-events: auto; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+    .year-range-labels { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-secondary); margin-top: 4px; }
+    .year-range-values { display: flex; justify-content: center; gap: 8px; font-size: 0.85rem; font-weight: 500; color: var(--text-primary); margin-bottom: 4px; }
+    .year-range-reset { font-size: 0.7rem; color: var(--text-muted); cursor: pointer; text-align: center; margin-top: 4px; }
+    .year-range-reset:hover { color: var(--accent-primary); }
+    .timeline-container { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
+    .zoom-control { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--bg-tertiary); border-radius: 6px; }
+    .zoom-slider { width: 80px; }
+    .zoom-label { font-size: 0.75rem; color: var(--text-muted); min-width: 36px; text-align: center; }
+    .timeline-viewport { flex: 1; overflow: auto; position: relative; cursor: grab; background: var(--bg-primary); min-height: 0; }
+    .timeline-viewport::-webkit-scrollbar { width: 10px; height: 10px; }
+    .timeline-viewport::-webkit-scrollbar-track { background: var(--bg-tertiary); }
+    .timeline-viewport::-webkit-scrollbar-thumb { background: var(--text-muted); border-radius: 5px; }
+    .timeline-viewport::-webkit-scrollbar-thumb:hover { background: var(--text-secondary); }
+    .timeline-viewport.dragging { cursor: grabbing; }
+    .file-drop-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(59, 130, 246, 0.15); border: 3px dashed var(--accent-primary); z-index: 9999; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+    .update-banner { position: fixed; top: 68px; left: 50%; transform: translateX(-50%); z-index: 500; display: flex; align-items: center; gap: 14px; padding: 10px 14px; background: var(--bg-secondary); border: 1px solid var(--accent-primary); border-radius: 10px; box-shadow: 0 6px 24px var(--shadow-color); font-size: 0.85rem; }
+    .update-banner-text { color: var(--text-primary); }
+    .update-banner-btn { padding: 6px 12px; font-size: 0.8rem; font-weight: 500; border: none; border-radius: 6px; cursor: pointer; background: var(--accent-primary); color: white; }
+    .update-banner-btn.ghost { background: transparent; color: var(--text-muted); }
+    .update-banner-btn.ghost:hover { color: var(--text-primary); }
+    .file-drop-overlay-content { background: var(--bg-secondary); padding: 24px 48px; border-radius: 12px; box-shadow: 0 8px 32px var(--shadow-color); text-align: center; }
+    .file-drop-overlay-content h3 { margin: 0 0 8px 0; color: var(--accent-primary); font-size: 1.25rem; }
+    .file-drop-overlay-content p { margin: 0; color: var(--text-secondary); font-size: 0.9rem; }
+    .timeline-content { padding: 20px; display: inline-block; vertical-align: top; }
+    .timeline-wrapper { position: relative; display: block; }
+    .timeline-track { height: 4px; background: var(--track-color); border-radius: 2px; position: absolute; left: 40px; right: 40px; }
+    .timeline-marker { position: absolute; display: flex; flex-direction: column; align-items: center; transform: translateX(-50%); }
+    .timeline-marker-line { width: 1px; height: 8px; background: var(--track-color); }
+    .timeline-marker.major .timeline-marker-line { height: 12px; background: var(--text-muted); }
+    .timeline-marker-label { font-size: 0.7rem; color: var(--text-muted); margin-top: 4px; }
+    .timeline-marker.major .timeline-marker-label { font-weight: 500; color: var(--text-secondary); }
+    .entries-above, .entries-below { position: absolute; left: 40px; right: 40px; }
+    .timeline-entry { position: absolute; height: 32px; display: flex; align-items: center; padding: 0 10px; border-radius: 6px; cursor: pointer; font-size: 0.75rem; font-weight: 500; color: white; white-space: nowrap; box-shadow: 0 1px 3px var(--shadow-color); transition: all 150ms; z-index: 2; overflow: visible; }
+    .timeline-entry:hover { transform: translateY(-2px); box-shadow: 0 4px 12px var(--shadow-color); z-index: 20; }
+    .timeline-entry.selected { box-shadow: 0 0 0 2px var(--accent-primary); z-index: 21; }
+    .timeline-entry.external { background-image: repeating-linear-gradient(135deg, transparent, transparent 4px, rgba(255,255,255,0.18) 4px, rgba(255,255,255,0.18) 8px); }
+    [data-mode="light"] .timeline-entry.external { background-image: repeating-linear-gradient(135deg, transparent, transparent 4px, rgba(0,0,0,0.12) 4px, rgba(0,0,0,0.12) 8px); }
+    .entry-label { text-shadow: 0 1px 3px rgba(0,0,0,0.7), 0 0 8px rgba(0,0,0,0.5); white-space: nowrap; font-size: calc(0.75rem * var(--auto-text-scale, 1) * var(--text-scale, 1) * var(--entry-text-scale, 1)); }
+    [data-mode="light"] .entry-label { text-shadow: 0 1px 3px rgba(0,0,0,0.8), 0 0 10px rgba(0,0,0,0.6), 0 0 20px rgba(255,255,255,0.8); }
+    .timeline-entry.point { width: 20px !important; height: 20px; padding: 0; justify-content: center; transform: rotate(45deg); border-radius: 3px; opacity: 0.7; z-index: 1; }
+    .timeline-entry.point:hover { transform: rotate(45deg) scale(1.15); opacity: 1; z-index: 20; }
+    .timeline-entry.point.selected { opacity: 1; }
+    .timeline-entry.point .entry-label { display: none; }
+    .point-label { position: absolute; color: var(--text-primary); pointer-events: none; line-height: 1.3; z-index: 3; }
+    .point-label-above { transform: translateX(-50%); text-align: center; max-width: 130px; word-wrap: break-word; }
+    .point-label-below { transform: translateX(-50%); text-align: center; max-width: 130px; word-wrap: break-word; }
+    .point-label-left { transform: translateX(-100%) translateY(-50%); text-align: right; padding-right: 20px; max-width: 200px; word-wrap: break-word; }
+    .point-label-right { transform: translateY(-50%); text-align: left; padding-left: 20px; max-width: 200px; word-wrap: break-word; }
+    .point-connector { position: absolute; width: 1px; border-left: 1px dashed var(--text-muted); opacity: 0.5; pointer-events: none; z-index: 0; }
+    .text-scale-control { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--bg-tertiary); border-radius: 6px; }
+    .text-scale-label { font-size: 0.7rem; color: var(--text-muted); }
+    .text-scale-slider { width: 60px; }
+    .entry-tooltip { position: fixed; background: var(--bg-secondary); border: 1px solid var(--border-color); padding: 8px 12px; border-radius: 6px; font-size: 0.8rem; color: var(--text-primary); max-width: 300px; z-index: 1000; pointer-events: none; box-shadow: 0 4px 12px var(--shadow-color); white-space: pre-wrap; }
+    .right-sidebar { width: 380px; background: var(--bg-secondary); border-left: 1px solid var(--border-color); display: flex; flex-direction: column; transform: translateX(100%); transition: transform 250ms; position: absolute; right: 0; top: 0; bottom: 0; z-index: 50; }
+    .right-sidebar.open { transform: translateX(0); }
+    .sidebar-header { display: flex; align-items: center; justify-content: space-between; padding: 16px; border-bottom: 1px solid var(--border-color); }
+    .sidebar-close { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: transparent; border: none; color: var(--text-secondary); cursor: pointer; font-size: 18px; }
+    .sidebar-close:hover { background: var(--bg-tertiary); }
+    .sidebar-content { flex: 1; overflow-y: auto; padding: 16px; }
+    .detail-section { margin-bottom: 16px; }
+    .detail-label { font-size: 0.7rem; font-weight: 600; text-transform: uppercase; color: var(--text-muted); margin-bottom: 4px; }
+    .detail-value { font-size: 0.9rem; line-height: 1.5; }
+    .detail-value a { color: var(--accent-secondary); }
+    .detail-badge { display: inline-block; padding: 3px 8px; font-size: 0.7rem; border-radius: 4px; background: var(--bg-tertiary); }
+    .sidebar-actions { padding: 16px; border-top: 1px solid var(--border-color); display: flex; gap: 8px; }
+    .sidebar-actions .btn { flex: 1; }
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 200; opacity: 0; visibility: hidden; transition: all 250ms; }
+    .modal-overlay.open { opacity: 1; visibility: visible; }
+    .modal { background: var(--bg-secondary); border-radius: 12px; width: 90%; max-width: 600px; max-height: 85vh; display: flex; flex-direction: column; }
+    .modal-large { max-width: 800px; }
+    .modal-header { display: flex; align-items: center; justify-content: space-between; padding: 20px; border-bottom: 1px solid var(--border-color); }
+    .modal-title { font-size: 1.25rem; font-weight: 600; }
+    .modal-content { flex: 1; overflow-y: auto; padding: 20px; }
+    .modal-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
+    .modal-resize-handle { position: absolute; bottom: 0; right: 0; width: 20px; height: 20px; cursor: se-resize; background: linear-gradient(135deg, transparent 50%, var(--text-muted) 50%, var(--text-muted) 60%, transparent 60%, transparent 70%, var(--text-muted) 70%, var(--text-muted) 80%, transparent 80%); opacity: 0.5; border-radius: 0 0 8px 0; }
+    .modal-resize-handle:hover { opacity: 0.8; }
+    .form-group { margin-bottom: 16px; }
+    .form-label { display: block; font-size: 0.8rem; font-weight: 500; color: var(--text-secondary); margin-bottom: 6px; }
+    .form-label .required { color: var(--danger); }
+    .form-input, .form-select, .form-textarea { width: 100%; padding: 10px 12px; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); font-size: 0.875rem; }
+    .form-input:focus, .form-select:focus, .form-textarea:focus { outline: none; border-color: var(--accent-primary); }
+    .form-input:disabled, .form-select:disabled { opacity: 0.5; cursor: not-allowed; }
+    .form-textarea { min-height: 80px; resize: vertical; font-family: inherit; }
+    .form-hint { font-size: 0.7rem; color: var(--text-muted); margin-top: 4px; }
+    .form-row { display: flex; gap: 12px; }
+    .form-row .form-group { flex: 1; }
+    .form-toggle-group { display: flex; gap: 8px; flex-wrap: wrap; }
+    .form-toggle { flex: 1; min-width: 70px; padding: 10px 8px; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-secondary); font-size: 0.7rem; cursor: pointer; text-align: center; }
+    .form-toggle:hover { border-color: var(--text-muted); }
+    .form-toggle.active { background: var(--accent-primary); border-color: var(--accent-primary); color: white; }
+    .color-picker { display: flex; gap: 8px; flex-wrap: wrap; }
+    .color-option { width: 28px; height: 28px; border-radius: 6px; cursor: pointer; border: 2px solid transparent; }
+    .color-option:hover { transform: scale(1.1); }
+    .color-option.selected { border-color: white; box-shadow: 0 0 0 2px var(--accent-primary); }
+    .custom-field-row { display: flex; gap: 8px; margin-bottom: 8px; }
+    .custom-field-row .form-input { flex: 1; }
+    .custom-field-remove { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; background: transparent; border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-muted); cursor: pointer; }
+    .custom-field-remove:hover { background: var(--danger); border-color: var(--danger); color: white; }
+    .table-container { flex: 1; overflow: auto; padding: 20px; }
+    .data-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    .data-table th, .data-table td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--border-color); }
+    .data-table th { font-weight: 600; color: var(--text-secondary); background: var(--bg-tertiary); cursor: pointer; }
+    .data-table th:hover { background: var(--bg-hover); }
+    .data-table tr:hover td { background: var(--bg-tertiary); }
+    .table-category-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 4px; font-size: 0.75rem; background: var(--bg-tertiary); }
+    .table-category-color { width: 8px; height: 8px; border-radius: 2px; }
+    .category-item { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--bg-tertiary); border-radius: 8px; margin-bottom: 8px; }
+    .category-color-preview { width: 20px; height: 20px; border-radius: 4px; }
+    .category-info { flex: 1; }
+    .category-name { font-size: 0.875rem; font-weight: 500; }
+    .category-meta { font-size: 0.7rem; color: var(--text-muted); }
+    .category-actions { display: flex; gap: 4px; }
+    .category-action-btn { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; background: transparent; border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-muted); cursor: pointer; }
+    .category-action-btn:hover { background: var(--bg-hover); }
+    .category-builtin-badge { font-size: 0.6rem; padding: 2px 6px; background: var(--accent-primary); color: white; border-radius: 3px; margin-left: 8px; }
+    .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 300px; text-align: center; }
+    .empty-state-title { font-size: 1.25rem; margin-bottom: 8px; }
+    .empty-state-text { color: var(--text-secondary); margin-bottom: 20px; }
+    .toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 300; }
+    .toast { padding: 12px 16px; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 8px; margin-top: 8px; animation: slideIn 0.3s; }
+    @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    .toast-success { border-color: var(--success); }
+    .toast-error { border-color: var(--danger); }
+    .hidden-input { display: none; }
+    .nav-hint { font-size: 0.7rem; color: var(--text-muted); margin-left: 16px; }
+    .theme-section { margin-bottom: 24px; }
+    .theme-section-title { font-size: 0.9rem; font-weight: 600; margin-bottom: 12px; }
+    .theme-grid { display: flex; gap: 8px; flex-wrap: wrap; }
+    .theme-option { width: 40px; height: 40px; border-radius: 8px; cursor: pointer; border: 2px solid transparent; display: flex; align-items: center; justify-content: center; transition: all 150ms; }
+    .theme-option:hover { transform: scale(1.1); }
+    .theme-option.selected { border-color: var(--text-primary); box-shadow: 0 0 0 2px var(--accent-primary); }
+    .mode-toggle { display: flex; gap: 8px; }
+    .mode-option { flex: 1; padding: 12px; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 8px; cursor: pointer; text-align: center; transition: all 150ms; }
+    .mode-option:hover { border-color: var(--text-muted); }
+    .mode-option.selected { background: var(--accent-primary); border-color: var(--accent-primary); color: white; }
+    .mode-option-icon { font-size: 1.5rem; margin-bottom: 4px; }
+    .mode-option-label { font-size: 0.8rem; }
+    .pop-item { display: flex; align-items: center; gap: 8px; padding: 8px; background: var(--bg-tertiary); border-radius: 6px; margin-bottom: 6px; }
+    .pop-color { width: 16px; height: 16px; border-radius: 4px; cursor: pointer; }
+    .pop-name { flex: 1; font-size: 0.85rem; }
+    .pop-actions { display: flex; gap: 4px; }
+    .pop-action-btn { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-size: 12px; }
+    .pop-action-btn:hover { color: var(--text-primary); }
+  </style>
+</head>
+<body data-mode="dark" data-theme="blue">
+  <div id="root"></div>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useMemo, forwardRef, useImperativeHandle, useCallback } = React;
+    const COLORS = ['#3b82f6','#8b5cf6','#ec4899','#ef4444','#f97316','#eab308','#22c55e','#14b8a6','#06b6d4','#6366f1'];
+    const THEMES = [{id:'blue',color:'#3b82f6'},{id:'purple',color:'#8b5cf6'},{id:'green',color:'#10b981'},{id:'orange',color:'#f97316'},{id:'pink',color:'#ec4899'},{id:'teal',color:'#14b8a6'}];
+    const genId = () => Math.random().toString(36).substr(2,9);
+    const NOW = new Date().getFullYear();
+    const MONTHS = [{v:'',l:'(None)'},{v:1,l:'Jan'},{v:2,l:'Feb'},{v:3,l:'Mar'},{v:4,l:'Apr'},{v:5,l:'May'},{v:6,l:'Jun'},{v:7,l:'Jul'},{v:8,l:'Aug'},{v:9,l:'Sep'},{v:10,l:'Oct'},{v:11,l:'Nov'},{v:12,l:'Dec'}];
+    const YEARS = Array.from({length:NOW-2010+10},(_,i)=>2010+i);
+    const fmtDate = (m,y) => y?(m?MONTHS[m].l+' '+y:''+y):'';
+    const toMonths = (m,y) => y*12+(m||1);
+    const adjColor = (hex,pct) => {const n=parseInt(hex.slice(1),16);const a=Math.round(2.55*pct);const R=Math.max(0,Math.min(255,(n>>16)+a));const G=Math.max(0,Math.min(255,((n>>8)&0xFF)+a));const B=Math.max(0,Math.min(255,(n&0xFF)+a));return '#'+(0x1000000+R*0x10000+G*0x100+B).toString(16).slice(1);};
+    const desaturate = (hex,amt=0.4) => {const n=parseInt(hex.slice(1),16);const R=(n>>16)&0xFF;const G=(n>>8)&0xFF;const B=n&0xFF;const gray=(R+G+B)/3;const nR=Math.round(R+(gray-R)*amt);const nG=Math.round(G+(gray-G)*amt);const nB=Math.round(B+(gray-B)*amt);return '#'+(0x1000000+nR*0x10000+nG*0x100+nB).toString(16).slice(1);};
+    const estimateLines = (text,maxWidth=130) => Math.ceil((text||'').length/Math.floor(maxWidth/6.5));
+    const formatAuthorCite = (authors,year,pubStatus) => {
+      const first = authors ? authors.split(',')[0].trim().split(' ')[0] : 'Unknown';
+      const suffix = authors && authors.includes(',') ? ' et al.' : '';
+      if(pubStatus==='unpublished') return first+suffix+' (Unpublished)';
+      if(pubStatus==='in-press') return first+suffix+' (In Press)';
+      return first+suffix+' ('+year+')';
+    };
+    const abbreviateTitle = (title,maxLen=25) => {if(!title)return '';return title.length<=maxLen?title:title.substring(0,maxLen).trim()+'...';};
+
+    const DEFAULT_POPS = [{id:'ipsy',name:'Internetpsykiatrien',color:'#3b82f6'},{id:'coolminds',name:'CoolMinds',color:'#f97316'},{id:'bed',name:'BED',color:'#10b981'}];
+    // Timeline shipped alongside index.html. Relative path so it works from a GitHub Pages subpath.
+    const DEFAULT_TIMELINE_URL = './timeline.json';
+    const SOURCE_KEY = 'timeline-source';
+    const DISMISS_KEY = 'timeline-update-dismissed';
+    // Identifies a published revision: an explicit "version" field if present, else a hash of the file.
+    const hashString = (s) => { let h=5381; for(let i=0;i<s.length;i++){ h=((h<<5)+h+s.charCodeAt(i))|0; } return (h>>>0).toString(36); };
+    const stampOf = (data,text) => (data && data.version) ? String(data.version) : hashString(text);
+
+    const DEFAULT_CATS = [
+      {id:'research',name:'Research Papers',color:'#3b82f6',pos:'below',builtin:true},
+      {id:'milestones',name:'Milestones',color:'#22c55e',pos:'above',builtin:true,pointOnly:true,stackOrder:1},
+      {id:'surveys',name:'Surveys',color:'#f97316',pos:'below',builtin:true},
+      {id:'program-changes',name:'Program Changes',color:'#a855f7',pos:'above',builtin:true,pointOnly:true,stackOrder:2},
+      {id:'patient-flow',name:'Patient Flow',color:'#ec4899',pos:'below',builtin:true}
+    ];
+
+    function Toast({msg,type,onClose}){useEffect(()=>{const t=setTimeout(onClose,3000);return()=>clearTimeout(t);},[]);return <div className={'toast toast-'+type}>{msg}</div>;}
+    function Modal({open,onClose,title,children,large,footer,draggable,resizable,size:externalSize,onResize,position:externalPos,onMove}){
+      const [internalPos,setInternalPos]=useState({x:0,y:0});
+      const pos=externalPos||internalPos;
+      const setPos=onMove||setInternalPos;
+      const [internalSize,setInternalSize]=useState({width:0,height:0});
+      const size=externalSize||internalSize;
+      const setSize=onResize||setInternalSize;
+      const [dragging,setDragging]=useState(false);
+      const [resizing,setResizing]=useState(false);
+      const dragStart=useRef({x:0,y:0});
+      const resizeStart=useRef({x:0,y:0,w:0,h:0});
+      const modalRef=useRef(null);
+      useEffect(()=>{if(!open){if(!externalPos)setInternalPos({x:0,y:0});if(!externalSize)setInternalSize({width:0,height:0});}},[open,externalPos,externalSize]);
+      useEffect(()=>{if(!open)return;const h=(e)=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',h);return()=>window.removeEventListener('keydown',h);},[open,onClose]);
+      useEffect(()=>{if(!dragging)return;const onMoveEv=(e)=>{setPos({x:e.clientX-dragStart.current.x,y:e.clientY-dragStart.current.y});};const onUp=()=>setDragging(false);window.addEventListener('mousemove',onMoveEv);window.addEventListener('mouseup',onUp);return()=>{window.removeEventListener('mousemove',onMoveEv);window.removeEventListener('mouseup',onUp);};},[dragging,setPos]);
+      useEffect(()=>{if(!resizing)return;const onMoveEv=(e)=>{const newW=Math.max(300,resizeStart.current.w+(e.clientX-resizeStart.current.x));const newH=Math.max(200,resizeStart.current.h+(e.clientY-resizeStart.current.y));setSize({width:newW,height:newH});};const onUp=()=>setResizing(false);window.addEventListener('mousemove',onMoveEv);window.addEventListener('mouseup',onUp);return()=>{window.removeEventListener('mousemove',onMoveEv);window.removeEventListener('mouseup',onUp);};},[resizing,setSize]);
+      const handleDragStart=(e)=>{if(!draggable)return;dragStart.current={x:e.clientX-pos.x,y:e.clientY-pos.y};setDragging(true);};
+      const handleResizeStart=(e)=>{e.stopPropagation();if(!modalRef.current)return;const rect=modalRef.current.getBoundingClientRect();resizeStart.current={x:e.clientX,y:e.clientY,w:rect.width,h:rect.height};setResizing(true);};
+      if(!open)return null;
+      const modalStyle={...(draggable?{transform:`translate(${pos.x}px, ${pos.y}px)`}:{}),cursor:dragging?'grabbing':'default',...(size.width?{width:size.width,height:size.height,maxWidth:'90vw',maxHeight:'90vh'}:{})};
+      const headerStyle=draggable?{cursor:dragging?'grabbing':'grab'}:{};
+      return(<div className={'modal-overlay '+(open?'open':'')} style={draggable?{pointerEvents:'none'}:{}} onClick={draggable?undefined:onClose}><div ref={modalRef} className={'modal '+(large?'modal-large':'')} style={{...modalStyle,pointerEvents:'auto'}} onClick={e=>e.stopPropagation()}><div className="modal-header" style={headerStyle} onMouseDown={handleDragStart}><h2 className="modal-title">{title}{draggable&&<span style={{fontSize:'0.7rem',color:'var(--text-muted)',marginLeft:8,fontWeight:400}}>drag to move</span>}</h2><button className="sidebar-close" onClick={onClose}>×</button></div><div className="modal-content" style={size.height?{maxHeight:size.height-120,overflow:'auto'}:{}}>{children}</div>{footer&&<div className="modal-footer">{footer}</div>}{resizable&&<div className="modal-resize-handle" onMouseDown={handleResizeStart}/>}</div></div>);
+    }
+    function Tooltip({text,x,y}){if(!text)return null;return <div className="entry-tooltip" style={{left:x+10,top:y+10}}>{text}</div>;}
+    function FilterGroup({title,options,filterSet,onToggle}){return(<div className="filter-group"><div className="filter-group-title">{title}</div>{options.map(o=>(<div key={o.v} className="filter-option" onClick={()=>onToggle(o.v)}><div className={'filter-checkbox '+(filterSet.has(o.v)?'checked':'')}/><span className="filter-label">{o.l}</span></div>))}</div>);}
+    function YearRangeSlider({minYear,maxYear,fromYear,toYear,onChange}){
+      const [from,setFrom]=useState(fromYear||minYear);
+      const [to,setTo]=useState(toYear||maxYear);
+      useEffect(()=>{setFrom(fromYear||minYear);setTo(toYear||maxYear);},[fromYear,toYear,minYear,maxYear]);
+      const handleFromChange=(e)=>{const v=parseInt(e.target.value);const newFrom=Math.min(v,to);setFrom(newFrom);onChange(newFrom,to);};
+      const handleToChange=(e)=>{const v=parseInt(e.target.value);const newTo=Math.max(v,from);setTo(newTo);onChange(from,newTo);};
+      const pct=(v)=>((v-minYear)/(maxYear-minYear))*100;
+      const reset=()=>{setFrom(minYear);setTo(maxYear);onChange(null,null);};
+      const isFiltered=from>minYear||to<maxYear;
+      return(<div className="filter-group"><div className="filter-group-title">Year Range</div><div className="year-range-values"><span>{from}</span><span>–</span><span>{to}</span></div><div className="year-range-slider"><div className="year-range-track"/><div className="year-range-fill" style={{left:pct(from)+'%',right:(100-pct(to))+'%'}}/><input type="range" className="year-range-input" min={minYear} max={maxYear} value={from} onChange={handleFromChange}/><input type="range" className="year-range-input" min={minYear} max={maxYear} value={to} onChange={handleToChange}/></div><div className="year-range-labels"><span>{minYear}</span><span>{maxYear}</span></div>{isFiltered&&<div className="year-range-reset" onClick={reset}>Reset to full range</div>}</div>);
+    }
+
+    function DetailSidebar({entry,cat,pops,open,onClose,onEdit,onDelete}){
+      useEffect(()=>{if(!open)return;const h=(e)=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',h);return()=>window.removeEventListener('keydown',h);},[open,onClose]);
+      if(!entry||!cat)return null;
+      const pop=pops.find(p=>p.id===entry.popId);
+      return(<div className={'right-sidebar '+(open?'open':'')}><div className="sidebar-header"><h3>Entry Details</h3><button className="sidebar-close" onClick={onClose}>×</button></div><div className="sidebar-content">
+        <div className="detail-section"><div className="detail-label">Title</div><div className="detail-value">{entry.title}</div></div>
+        {entry.abbrevTitle&&<div className="detail-section"><div className="detail-label">Abbreviated Title</div><div className="detail-value">{entry.abbrevTitle}</div></div>}
+        <div className="detail-section"><div className="detail-label">Category</div><div className="detail-value"><span className="table-category-badge"><span className="table-category-color" style={{background:cat.color}}/>{cat.name}</span></div></div>
+        {pop&&<div className="detail-section"><div className="detail-label">Population</div><div className="detail-value"><span className="table-category-badge"><span className="table-category-color" style={{background:pop.color}}/>{pop.name}</span></div></div>}
+        <div className="detail-section"><div className="detail-label">Period</div><div className="detail-value">{fmtDate(entry.startMonth,entry.startYear)}{entry.endYear?' – '+fmtDate(entry.endMonth,entry.endYear):''}{!entry.endYear?' (Point)':''}</div></div>
+        {entry.stackPriority&&<div className="detail-section"><div className="detail-label">Stack Priority</div><div className="detail-value"><span className="detail-badge">{entry.stackPriority==='top'?'Top':entry.stackPriority==='bottom'?'Bottom':'Auto'}</span>{entry.stackTiebreaker&&<span className="detail-badge" style={{marginLeft:4}}>#{entry.stackTiebreaker}</span>}</div></div>}
+        {cat.id==='research'&&<>{entry.authors&&<div className="detail-section"><div className="detail-label">Authors</div><div className="detail-value">{entry.authors}</div></div>}{entry.pubStatus&&<div className="detail-section"><div className="detail-label">Publication Status</div><div className="detail-value"><span className="detail-badge">{entry.pubStatus==='in-press'?'In Press':entry.pubStatus}</span></div></div>}{entry.pubYear&&entry.pubStatus==='published'&&<div className="detail-section"><div className="detail-label">Publication Year</div><div className="detail-value">{entry.pubYear}</div></div>}{entry.doi&&<div className="detail-section"><div className="detail-label">DOI/Link</div><div className="detail-value"><a href={entry.doi.startsWith('http')?entry.doi:'https://doi.org/'+entry.doi} target="_blank">{entry.doi}</a></div></div>}{entry.num&&<div className="detail-section"><div className="detail-label">N</div><div className="detail-value">{entry.num}</div></div>}{entry.dataType&&<div className="detail-section"><div className="detail-label">Data Type</div><div className="detail-value"><span className="detail-badge">{entry.dataType}</span></div></div>}{entry.origin&&<div className="detail-section"><div className="detail-label">Origin</div><div className="detail-value"><span className="detail-badge">{entry.origin}</span></div></div>}{entry.findings&&<div className="detail-section"><div className="detail-label">Primary Findings</div><div className="detail-value">{entry.findings}</div></div>}</>}
+        {cat.id==='surveys'&&<>{entry.num&&<div className="detail-section"><div className="detail-label">N</div><div className="detail-value">{entry.num}</div></div>}{entry.status&&<div className="detail-section"><div className="detail-label">Status</div><div className="detail-value"><span className="detail-badge">{entry.status}</span></div></div>}{entry.description&&<div className="detail-section"><div className="detail-label">Description</div><div className="detail-value">{entry.description}</div></div>}</>}
+        {(cat.id==='milestones'||cat.id==='program-changes')&&entry.description&&<div className="detail-section"><div className="detail-label">Description</div><div className="detail-value">{entry.description}</div></div>}
+        {entry.comments&&<div className="detail-section"><div className="detail-label">Comments</div><div className="detail-value">{entry.comments}</div></div>}
+      </div><div className="sidebar-actions"><button className="btn btn-secondary" onClick={()=>onDelete(entry.id)}>Delete</button><button className="btn btn-primary" onClick={()=>onEdit(entry)}>Edit</button></div></div>);
+    }
+
+    function TableView({entries,cats,pops,onSelect}){
+      const [sortF,setSortF]=useState('startYear');const [sortD,setSortD]=useState('desc');
+      const sort=(f)=>{if(sortF===f)setSortD(d=>d==='asc'?'desc':'asc');else{setSortF(f);setSortD('asc');}};
+      const sorted=useMemo(()=>[...entries].sort((a,b)=>{let av,bv;if(sortF==='startYear'){av=toMonths(a.startMonth,a.startYear);bv=toMonths(b.startMonth,b.startYear);}else if(sortF==='cat'){av=cats.find(c=>c.id===a.catId)?.name||'';bv=cats.find(c=>c.id===b.catId)?.name||'';}else{av=a[sortF]||'';bv=b[sortF]||'';}if(typeof av==='string')return sortD==='asc'?av.localeCompare(bv):bv.localeCompare(av);return sortD==='asc'?av-bv:bv-av;}),[entries,sortF,sortD,cats]);
+      return(<div className="table-container"><table className="data-table"><thead><tr><th onClick={()=>sort('title')}>Title {sortF==='title'?(sortD==='asc'?'↑':'↓'):''}</th><th onClick={()=>sort('cat')}>Category</th><th>Population</th><th onClick={()=>sort('startYear')}>Period {sortF==='startYear'?(sortD==='asc'?'↑':'↓'):''}</th><th>Authors</th><th>N</th><th>Actions</th></tr></thead><tbody>{sorted.map(e=>{const c=cats.find(x=>x.id===e.catId);const pop=pops.find(p=>p.id===e.popId);return(<tr key={e.id}><td>{e.title}</td><td><span className="table-category-badge"><span className="table-category-color" style={{background:c?.color}}/>{c?.name}</span></td><td>{pop?<span className="table-category-badge"><span className="table-category-color" style={{background:pop.color}}/>{pop.name}</span>:'—'}</td><td>{fmtDate(e.startMonth,e.startYear)}{e.endYear?' – '+fmtDate(e.endMonth,e.endYear):''}</td><td>{e.authors||'—'}</td><td>{e.num||'—'}</td><td><button className="btn btn-secondary" style={{padding:'6px 10px',fontSize:'0.75rem'}} onClick={()=>onSelect(e)}>View</button></td></tr>);})}</tbody></table>{sorted.length===0&&<div className="empty-state"><h3 className="empty-state-title">No entries</h3><p className="empty-state-text">Add entries to see them here.</p></div>}</div>);
+    }
+
+    function TextScaleControl({label,value,onChange}){
+      const [inputVal,setInputVal]=useState(Math.round(value*100));
+      useEffect(()=>setInputVal(Math.round(value*100)),[value]);
+      const apply=(v)=>{const clamped=Math.max(25,Math.min(200,v));onChange(clamped/100);setInputVal(clamped);};
+      return(<div className="form-group"><label className="form-label">{label}</label><div style={{display:'flex',alignItems:'center',gap:8}}><button className="btn-icon" onClick={()=>apply(Math.round(value*100)-5)}>−</button><input type="range" style={{flex:1}} min="25" max="200" value={Math.round(value*100)} onChange={e=>apply(parseInt(e.target.value))}/><button className="btn-icon" onClick={()=>apply(Math.round(value*100)+5)}>+</button><input type="number" style={{width:60,padding:'4px 8px',background:'var(--bg-tertiary)',border:'1px solid var(--border-color)',borderRadius:4,color:'var(--text-primary)',textAlign:'center'}} value={inputVal} onChange={e=>setInputVal(e.target.value)} onBlur={e=>apply(parseInt(e.target.value)||100)} onKeyDown={e=>{if(e.key==='Enter')apply(parseInt(inputVal)||100);}}/><span style={{minWidth:20}}>%</span></div></div>);
+    }
+    function SpacingControl({label,value,onChange,basePixels=50,min=10,max=150,step=5}){
+      const pixels=Math.round(value*basePixels);
+      const [inputVal,setInputVal]=useState(pixels);
+      useEffect(()=>setInputVal(Math.round(value*basePixels)),[value,basePixels]);
+      const apply=(px)=>{const clamped=Math.max(min,Math.min(max,px));onChange(clamped/basePixels);setInputVal(clamped);};
+      return(<div className="form-group"><label className="form-label">{label}</label><div style={{display:'flex',alignItems:'center',gap:8}}><button className="btn-icon" onClick={()=>apply(pixels-step)}>−</button><input type="range" style={{flex:1}} min={min} max={max} value={pixels} onChange={e=>apply(parseInt(e.target.value))}/><button className="btn-icon" onClick={()=>apply(pixels+step)}>+</button><input type="number" style={{width:60,padding:'4px 8px',background:'var(--bg-tertiary)',border:'1px solid var(--border-color)',borderRadius:4,color:'var(--text-primary)',textAlign:'center'}} value={inputVal} onChange={e=>setInputVal(e.target.value)} onBlur={e=>apply(parseInt(e.target.value)||min)} onKeyDown={e=>{if(e.key==='Enter')apply(parseInt(inputVal)||min);}}/><span style={{minWidth:20}}>px</span></div></div>);
+    }
+
+    function SettingsPanel({cats,pops,onSaveCat,onDeleteCat,onSavePop,onDeletePop,theme,setTheme,mode,setMode,textScaleMilestones,setTextScaleMilestones,textScaleProgramChanges,setTextScaleProgramChanges,textScaleBelow,setTextScaleBelow,spacingAbove,setSpacingAbove,spacingBelow,setSpacingBelow,hPaddingAbove,setHPaddingAbove,hPaddingBelow,setHPaddingBelow,diamondLabelAbove,setDiamondLabelAbove,diamondLabelBelow,setDiamondLabelBelow,onLoadDefault,onClearTimeline,sourceType}){
+      const [editCat,setEditCat]=useState(null);const [showCatForm,setShowCatForm]=useState(false);const [catForm,setCatForm]=useState({name:'',color:COLORS[0],pos:'below',pointOnly:false});
+      const [editPop,setEditPop]=useState(null);const [showPopForm,setShowPopForm]=useState(false);const [popForm,setPopForm]=useState({name:'',color:COLORS[0]});
+      const editC=(c)=>{setEditCat(c);setCatForm({name:c.name,color:c.color,pos:c.pos,pointOnly:c.pointOnly||false});setShowCatForm(true);};
+      const saveC=()=>{if(!catForm.name)return;onSaveCat({...editCat,id:editCat?.id||genId(),...catForm});setShowCatForm(false);setEditCat(null);};
+      const editP=(p)=>{setEditPop(p);setPopForm({name:p.name,color:p.color});setShowPopForm(true);};
+      const saveP=()=>{if(!popForm.name)return;onSavePop({...editPop,id:editPop?.id||genId(),...popForm});setShowPopForm(false);setEditPop(null);};
+      return(<div>
+        <div className="theme-section"><h3 className="theme-section-title">Timeline Data</h3><p style={{fontSize:'0.75rem',color:'var(--text-muted)',margin:'0 0 6px'}}>Your work is saved in this browser automatically.</p><p style={{fontSize:'0.75rem',color:'var(--text-secondary)',margin:'0 0 10px'}}>Currently viewing: <strong>{sourceType==='published'?'the published timeline':'your own timeline'}</strong>{sourceType==='published'?' — you will be notified when a newer version is published.':' — update notifications are off.'}</p><button className="btn btn-secondary" style={{width:'100%',marginBottom:8}} onClick={onLoadDefault}>↺ Load published timeline</button><button className="btn btn-secondary" style={{width:'100%'}} onClick={onClearTimeline}>✕ Clear timeline (start new)</button></div>
+        <div className="theme-section"><h3 className="theme-section-title">Appearance</h3><div className="mode-toggle"><div className={'mode-option '+(mode==='dark'?'selected':'')} onClick={()=>setMode('dark')}><div className="mode-option-icon">🌙</div><div className="mode-option-label">Dark</div></div><div className={'mode-option '+(mode==='light'?'selected':'')} onClick={()=>setMode('light')}><div className="mode-option-icon">☀️</div><div className="mode-option-label">Light</div></div></div></div>
+        <div className="theme-section"><h3 className="theme-section-title">Accent Color</h3><div className="theme-grid">{THEMES.map(t=>(<div key={t.id} className={'theme-option '+(theme===t.id?'selected':'')} style={{background:t.color}} onClick={()=>setTheme(t.id)}/>))}</div></div>
+        <div className="theme-section"><h3 className="theme-section-title">Text Size by Category</h3><TextScaleControl label="Milestones" value={textScaleMilestones} onChange={setTextScaleMilestones}/><TextScaleControl label="Program Changes" value={textScaleProgramChanges} onChange={setTextScaleProgramChanges}/><TextScaleControl label="Below Timeline (Research, Surveys, Patient Flow)" value={textScaleBelow} onChange={setTextScaleBelow}/></div>
+        <div className="theme-section"><h3 className="theme-section-title">Layout Spacing</h3><SpacingControl label="Row Height Above" value={spacingAbove} onChange={setSpacingAbove}/><SpacingControl label="Row Height Below" value={spacingBelow} onChange={setSpacingBelow}/><SpacingControl label="H. Padding Above" value={hPaddingAbove} onChange={setHPaddingAbove} basePixels={1} min={0} max={50} step={2}/><SpacingControl label="H. Padding Below" value={hPaddingBelow} onChange={setHPaddingBelow} basePixels={1} min={0} max={50} step={2}/></div>
+        <div className="theme-section"><h3 className="theme-section-title">Diamond Label Position</h3><div className="form-group"><label className="form-label">Above Timeline</label><div className="form-toggle-group"><button type="button" className={'form-toggle '+(diamondLabelAbove==='above'?'active':'')} onClick={()=>setDiamondLabelAbove('above')}>Above</button><button type="button" className={'form-toggle '+(diamondLabelAbove==='left'?'active':'')} onClick={()=>setDiamondLabelAbove('left')}>Left</button><button type="button" className={'form-toggle '+(diamondLabelAbove==='right'?'active':'')} onClick={()=>setDiamondLabelAbove('right')}>Right</button></div></div><div className="form-group"><label className="form-label">Below Timeline</label><div className="form-toggle-group"><button type="button" className={'form-toggle '+(diamondLabelBelow==='below'?'active':'')} onClick={()=>setDiamondLabelBelow('below')}>Below</button><button type="button" className={'form-toggle '+(diamondLabelBelow==='left'?'active':'')} onClick={()=>setDiamondLabelBelow('left')}>Left</button><button type="button" className={'form-toggle '+(diamondLabelBelow==='right'?'active':'')} onClick={()=>setDiamondLabelBelow('right')}>Right</button></div></div></div>
+        <div className="theme-section"><h3 className="theme-section-title">Populations</h3>{pops.map(p=>(<div key={p.id} className="pop-item"><div className="pop-color" style={{background:p.color}} onClick={()=>editP(p)}/><span className="pop-name">{p.name}</span><div className="pop-actions"><button className="pop-action-btn" onClick={()=>editP(p)}>✎</button><button className="pop-action-btn" onClick={()=>onDeletePop(p.id)}>×</button></div></div>))}<button className="btn btn-secondary" style={{width:'100%',marginTop:8}} onClick={()=>{setEditPop(null);setPopForm({name:'',color:COLORS[Math.floor(Math.random()*COLORS.length)]});setShowPopForm(true);}}>+ Add Population</button></div>
+        <div className="theme-section"><h3 className="theme-section-title">Categories</h3>{cats.map(c=>(<div key={c.id} className="category-item"><div className="category-color-preview" style={{background:c.color}}/><div className="category-info"><div className="category-name">{c.name}{c.builtin&&<span className="category-builtin-badge">Built-in</span>}</div><div className="category-meta">{c.pos==='above'?'Above':'Below'}{c.pointOnly&&' • Points only'}</div></div><div className="category-actions"><button className="category-action-btn" onClick={()=>editC(c)}>✎</button>{!c.builtin&&<button className="category-action-btn" onClick={()=>onDeleteCat(c.id)}>×</button>}</div></div>))}<button className="btn btn-primary" style={{marginTop:12,width:'100%'}} onClick={()=>{setEditCat(null);setCatForm({name:'',color:COLORS[0],pos:'below',pointOnly:false});setShowCatForm(true);}}>+ Add Category</button></div>
+        <Modal open={showCatForm} onClose={()=>setShowCatForm(false)} title={editCat?'Edit Category':'New Category'} footer={<><button className="btn btn-secondary" onClick={()=>setShowCatForm(false)}>Cancel</button><button className="btn btn-primary" onClick={saveC}>Save</button></>}><div className="form-group"><label className="form-label">Name <span className="required">*</span></label><input className="form-input" value={catForm.name} onChange={e=>setCatForm(p=>({...p,name:e.target.value}))}/></div><div className="form-group"><label className="form-label">Position</label><div className="form-toggle-group"><button type="button" className={'form-toggle '+(catForm.pos==='above'?'active':'')} onClick={()=>setCatForm(p=>({...p,pos:'above'}))}>Above</button><button type="button" className={'form-toggle '+(catForm.pos==='below'?'active':'')} onClick={()=>setCatForm(p=>({...p,pos:'below'}))}>Below</button></div></div><div className="form-group"><label className="form-label">Color</label><div className="color-picker">{COLORS.map(c=><div key={c} className={'color-option '+(catForm.color===c?'selected':'')} style={{background:c}} onClick={()=>setCatForm(p=>({...p,color:c}))}/>)}</div></div><div className="form-group"><label className="form-label">Type</label><div className="form-toggle-group"><button type="button" className={'form-toggle '+(!catForm.pointOnly?'active':'')} onClick={()=>setCatForm(p=>({...p,pointOnly:false}))}>Period/Point</button><button type="button" className={'form-toggle '+(catForm.pointOnly?'active':'')} onClick={()=>setCatForm(p=>({...p,pointOnly:true}))}>Point Only</button></div></div></Modal>
+        <Modal open={showPopForm} onClose={()=>setShowPopForm(false)} title={editPop?'Edit Population':'New Population'} footer={<><button className="btn btn-secondary" onClick={()=>setShowPopForm(false)}>Cancel</button><button className="btn btn-primary" onClick={saveP}>Save</button></>}><div className="form-group"><label className="form-label">Name <span className="required">*</span></label><input className="form-input" value={popForm.name} onChange={e=>setPopForm(p=>({...p,name:e.target.value}))}/></div><div className="form-group"><label className="form-label">Color</label><div className="color-picker">{COLORS.map(c=><div key={c} className={'color-option '+(popForm.color===c?'selected':'')} style={{background:c}} onClick={()=>setPopForm(p=>({...p,color:c}))}/>)}</div></div></Modal>
+      </div>);
+    }
+
+    const EntryForm = forwardRef(({entry,cats,pops,onSave},ref)=>{
+      const [f,setF]=useState(entry||{id:genId(),title:'',catId:cats[0]?.id||'',popId:'ipsy',startMonth:'',startYear:NOW,endMonth:'',endYear:'',customFields:[],stackPriority:'',stackTiebreaker:'',pubStatus:'published',pubYear:''});
+      const cat=cats.find(c=>c.id===f.catId);
+      const showPubYear=f.pubStatus==='published';
+      const isPatientFlow=cat?.id==='patient-flow';
+      useEffect(()=>{if(entry)setF({...entry,stackPriority:entry.stackPriority||'',stackTiebreaker:entry.stackTiebreaker||'',pubStatus:entry.pubStatus||'published',popId:entry.popId||'ipsy'});else setF({id:genId(),title:'',catId:cats[0]?.id||'',popId:'ipsy',startMonth:'',startYear:NOW,endMonth:'',endYear:'',customFields:[],stackPriority:'',stackTiebreaker:'',pubStatus:'published',pubYear:''});},[entry,cats]);
+      useImperativeHandle(ref,()=>({submit:()=>{if(isPatientFlow){if(!f.startYear)return;const pf={...f,title:f.startYear.toString(),startMonth:1,endMonth:12,endYear:f.startYear,origin:'local'};onSave(pf);}else{if(!f.title||!f.startYear)return;onSave(f);}}}));
+      const chg=(k,v)=>setF(p=>({...p,[k]:v}));
+      const addCF=()=>setF(p=>({...p,customFields:[...(p.customFields||[]),{name:'',value:''}]}));
+      const rmCF=(i)=>setF(p=>({...p,customFields:(p.customFields||[]).filter((_,j)=>j!==i)}));
+      const chgCF=(i,k,v)=>setF(p=>{const cf=[...(p.customFields||[])];cf[i]={...cf[i],[k]:v};return{...p,customFields:cf};});
+      return(<div>
+        {!isPatientFlow&&<div className="form-group"><label className="form-label">{cat?.id==='research'?'Full Title':'Title'} <span className="required">*</span></label><input className="form-input" value={f.title} onChange={e=>chg('title',e.target.value)}/></div>}
+        {cat?.id==='research'&&<div className="form-group"><label className="form-label">Abbreviated Title</label><input className="form-input" value={f.abbrevTitle||''} onChange={e=>chg('abbrevTitle',e.target.value)} placeholder="Short title for timeline display (optional)"/></div>}
+        <div className="form-row"><div className="form-group"><label className="form-label">Category</label><select className="form-select" value={f.catId} onChange={e=>chg('catId',e.target.value)}>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></div><div className="form-group"><label className="form-label">Population</label><select className="form-select" value={f.popId||'ipsy'} onChange={e=>chg('popId',e.target.value)}>{pops.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></div></div>
+        {cat?.id==='research'&&<div className="form-group"><label className="form-label">Publication Status</label><div className="form-toggle-group"><button type="button" className={'form-toggle '+(f.pubStatus==='published'?'active':'')} onClick={()=>chg('pubStatus','published')}>Published</button><button type="button" className={'form-toggle '+(f.pubStatus==='unpublished'?'active':'')} onClick={()=>chg('pubStatus','unpublished')}>Unpublished</button><button type="button" className={'form-toggle '+(f.pubStatus==='in-press'?'active':'')} onClick={()=>chg('pubStatus','in-press')}>In Press</button><button type="button" className={'form-toggle '+(f.pubStatus==='ongoing'?'active':'')} onClick={()=>chg('pubStatus','ongoing')}>Ongoing</button></div></div>}
+        {isPatientFlow?(<div className="form-group"><label className="form-label">Year <span className="required">*</span></label><select className="form-select" value={f.startYear||''} onChange={e=>chg('startYear',e.target.value?parseInt(e.target.value):'')}><option value="">Select</option>{YEARS.map(y=><option key={y} value={y}>{y}</option>)}</select></div>):(<div className="form-row"><div className="form-group"><label className="form-label">Start <span className="required">*</span></label><div className="form-row"><select className="form-select" value={f.startMonth||''} onChange={e=>chg('startMonth',e.target.value?parseInt(e.target.value):'')}>{MONTHS.map(m=><option key={m.v} value={m.v}>{m.l}</option>)}</select><select className="form-select" value={f.startYear||''} onChange={e=>chg('startYear',e.target.value?parseInt(e.target.value):'')}><option value="">Select</option>{YEARS.map(y=><option key={y} value={y}>{y}</option>)}</select></div></div>{!cat?.pointOnly&&<div className="form-group"><label className="form-label">End</label><div className="form-row"><select className="form-select" value={f.endMonth||''} onChange={e=>chg('endMonth',e.target.value?parseInt(e.target.value):'')}>{MONTHS.map(m=><option key={m.v} value={m.v}>{m.l}</option>)}</select><select className="form-select" value={f.endYear||''} onChange={e=>chg('endYear',e.target.value?parseInt(e.target.value):'')}><option value="">(No end)</option>{YEARS.map(y=><option key={y} value={y}>{y}</option>)}</select></div></div>}</div>)}
+        <div className="form-group"><label className="form-label">Stack Priority</label><div className="form-toggle-group"><button type="button" className={'form-toggle '+(f.stackPriority===''?'active':'')} onClick={()=>chg('stackPriority','')}>Auto</button><button type="button" className={'form-toggle '+(f.stackPriority==='top'?'active':'')} onClick={()=>chg('stackPriority','top')}>Top</button><button type="button" className={'form-toggle '+(f.stackPriority==='bottom'?'active':'')} onClick={()=>chg('stackPriority','bottom')}>Bottom</button></div><p className="form-hint">Bottom places entry in a separate row below all others</p></div>
+        {f.stackPriority!==''&&<div className="form-group"><label className="form-label">Stack Tiebreaker</label><input type="number" className="form-input" placeholder="1, 2, 3..." value={f.stackTiebreaker||''} onChange={e=>chg('stackTiebreaker',e.target.value?parseInt(e.target.value):'')}/><p className="form-hint">Lower numbers are placed closer to the timeline</p></div>}
+        {cat?.id==='research'&&<>{showPubYear&&<div className="form-group"><label className="form-label">Publication Year</label><select className="form-select" value={f.pubYear||''} onChange={e=>chg('pubYear',e.target.value?parseInt(e.target.value):'')}><option value="">Select</option>{YEARS.map(y=><option key={y} value={y}>{y}</option>)}</select></div>}<div className="form-group"><label className="form-label">Authors</label><input className="form-input" value={f.authors||''} onChange={e=>chg('authors',e.target.value)} placeholder="Smith J, Jones A"/></div><div className="form-group"><label className="form-label">DOI/Link</label><input type="url" className="form-input" placeholder="https://" value={f.doi||''} onChange={e=>chg('doi',e.target.value)}/></div><div className="form-group"><label className="form-label">N (Participants)</label><input type="number" className="form-input" value={f.num||''} onChange={e=>chg('num',e.target.value)}/></div><div className="form-group"><label className="form-label">Data Type</label><div className="form-toggle-group"><button type="button" className={'form-toggle '+(f.dataType==='post-hoc'?'active':'')} onClick={()=>chg('dataType','post-hoc')}>Post hoc</button><button type="button" className={'form-toggle '+(f.dataType==='patient-contact'?'active':'')} onClick={()=>chg('dataType','patient-contact')}>Patient contact</button><button type="button" className={'form-toggle '+(f.dataType==='no-data'?'active':'')} onClick={()=>chg('dataType','no-data')}>No patient data</button></div></div><div className="form-group"><label className="form-label">Origin</label><div className="form-toggle-group"><button type="button" className={'form-toggle '+(f.origin==='local'?'active':'')} onClick={()=>chg('origin','local')}>Local</button><button type="button" className={'form-toggle '+(f.origin==='external'?'active':'')} onClick={()=>chg('origin','external')}>External</button></div></div><div className="form-group"><label className="form-label">Primary Findings</label><textarea className="form-textarea" value={f.findings||''} onChange={e=>chg('findings',e.target.value)}/></div></>}
+        {cat?.id==='surveys'&&<><div className="form-group"><label className="form-label">N (Respondents)</label><input type="number" className="form-input" value={f.num||''} onChange={e=>chg('num',e.target.value)}/></div><div className="form-group"><label className="form-label">Status</label><div className="form-toggle-group"><button type="button" className={'form-toggle '+(f.status==='completed'?'active':'')} onClick={()=>chg('status','completed')}>Completed</button><button type="button" className={'form-toggle '+(f.status==='ongoing'?'active':'')} onClick={()=>chg('status','ongoing')}>Ongoing</button><button type="button" className={'form-toggle '+(f.status==='planned'?'active':'')} onClick={()=>chg('status','planned')}>Planned</button></div></div><div className="form-group"><label className="form-label">Description</label><textarea className="form-textarea" value={f.description||''} onChange={e=>chg('description',e.target.value)}/></div></>}
+        {isPatientFlow&&<><div className="form-group"><label className="form-label">N (Patients)</label><input type="number" className="form-input" value={f.num||''} onChange={e=>chg('num',e.target.value)}/></div><div className="form-group"><label className="form-label">Afsluttende spørgeskema</label><input type="number" className="form-input" value={f.afsl||''} onChange={e=>chg('afsl',e.target.value)}/></div><div className="form-group"><label className="form-label">3 måneders follow-up</label><input type="number" className="form-input" value={f.followup3m||''} onChange={e=>chg('followup3m',e.target.value)}/></div></>}
+        {(cat?.id==='milestones'||cat?.id==='program-changes')&&<div className="form-group"><label className="form-label">Description</label><textarea className="form-textarea" value={f.description||''} onChange={e=>chg('description',e.target.value)}/></div>}
+        <div className="form-group"><label className="form-label">Comments</label><textarea className="form-textarea" value={f.comments||''} onChange={e=>chg('comments',e.target.value)}/></div>
+        {!isPatientFlow&&<div className="form-group"><label className="form-label">Color Override</label><div className="color-picker"><div className={'color-option '+(!f.colorOverride?'selected':'')} style={{background:cat?.color||'#666'}} onClick={()=>chg('colorOverride','')} title="Default"/>{COLORS.map(c=><div key={c} className={'color-option '+(f.colorOverride===c?'selected':'')} style={{background:c}} onClick={()=>chg('colorOverride',c)}/>)}</div></div>}
+        <div className="form-group"><label className="form-label">Custom Fields</label>{(f.customFields||[]).map((cf,i)=>(<div key={i} className="custom-field-row"><input className="form-input" placeholder="Name" value={cf.name} onChange={e=>chgCF(i,'name',e.target.value)}/><input className="form-input" placeholder="Value" value={cf.value} onChange={e=>chgCF(i,'value',e.target.value)}/><button type="button" className="custom-field-remove" onClick={()=>rmCF(i)}>×</button></div>))}<button type="button" className="btn btn-secondary" style={{fontSize:'0.8rem',padding:'8px 12px'}} onClick={addCF}>+ Add Field</button></div>
+      </div>);
+    });
+
+    function App() {
+      const [cats,setCats]=useState(DEFAULT_CATS);
+      const [pops,setPops]=useState(DEFAULT_POPS);
+      const [entries,setEntries]=useState([]);
+      const [visCombos,setVisCombos]=useState(()=>{const s=new Set();DEFAULT_CATS.forEach(c=>DEFAULT_POPS.forEach(p=>s.add(c.id+':'+p.id)));return s;});
+      const [filters,setFilters]=useState({dataType:new Set(['post-hoc','patient-contact','no-data']),origin:new Set(['local','external']),status:new Set(['completed','ongoing','planned']),pubStatus:new Set(['published','unpublished','in-press','ongoing']),startYear:null,startMonth:null,endYear:null,endMonth:null});
+      const [selected,setSelected]=useState(null);
+      const [zoom,setZoom]=useState(50);
+      const [showTable,setShowTable]=useState(false);
+      const [showSettings,setShowSettings]=useState(false);
+      const [showEntryForm,setShowEntryForm]=useState(false);
+      const [editEntry,setEditEntry]=useState(null);
+      const [toasts,setToasts]=useState([]);
+      const [isDragging,setIsDragging]=useState(false);
+      const [isFileDragOver,setIsFileDragOver]=useState(false);
+      const [hydrated,setHydrated]=useState(false);
+      const [source,setSource]=useState({type:'local',stamp:null});
+      const [updateAvailable,setUpdateAvailable]=useState(null);
+      const [dragStart,setDragStart]=useState({x:0,y:0,scrollLeft:0,scrollTop:0});
+      const [tooltip,setTooltip]=useState({text:null,x:0,y:0});
+      const [labelMode,setLabelMode]=useState('author');
+      const [theme,setTheme]=useState('blue');
+      const [mode,setMode]=useState('dark');
+      const [sidebarOpen,setSidebarOpen]=useState(true);
+      const [textScale,setTextScale]=useState(1);
+      const [textScaleMilestones,setTextScaleMilestones]=useState(1);
+      const [textScaleProgramChanges,setTextScaleProgramChanges]=useState(1);
+      const [textScaleBelow,setTextScaleBelow]=useState(1);
+      const [spacingAbove,setSpacingAbove]=useState(1);
+      const [spacingBelow,setSpacingBelow]=useState(1);
+      const [hPaddingAbove,setHPaddingAbove]=useState(5); // horizontal padding in px
+      const [hPaddingBelow,setHPaddingBelow]=useState(5);
+      const [diamondLabelAbove,setDiamondLabelAbove]=useState('above'); // 'above', 'left', 'right'
+      const [diamondLabelBelow,setDiamondLabelBelow]=useState('below'); // 'below', 'left', 'right'
+      const [settingsSize,setSettingsSize]=useState({width:0,height:0});
+      const [settingsPos,setSettingsPos]=useState({x:0,y:0});
+      const fileRef=useRef(null);
+      const formRef=useRef(null);
+      const viewportRef=useRef(null);
+      const wrapperRef=useRef(null);
+
+      useEffect(()=>{document.body.setAttribute('data-theme',theme);document.body.setAttribute('data-mode',mode);},[theme,mode]);
+      // Auto-responsive text scaling based on viewport
+      useEffect(()=>{
+        const updateAutoScale=()=>{const w=window.innerWidth;let auto=1;if(w<600)auto=0.75;else if(w<900)auto=0.85;else if(w<1200)auto=0.95;else auto=1;document.documentElement.style.setProperty('--auto-text-scale',auto);};
+        updateAutoScale();window.addEventListener('resize',updateAutoScale);return()=>window.removeEventListener('resize',updateAutoScale);
+      },[]);
+      // Apply text scale CSS variables
+      useEffect(()=>{
+        document.documentElement.style.setProperty('--text-scale',textScale);
+        document.documentElement.style.setProperty('--text-scale-milestones',textScaleMilestones);
+        document.documentElement.style.setProperty('--text-scale-program-changes',textScaleProgramChanges);
+        document.documentElement.style.setProperty('--text-scale-below',textScaleBelow);
+      },[textScale,textScaleMilestones,textScaleProgramChanges,textScaleBelow]);
+      useEffect(()=>{const handler=(e)=>{if(e.key.toLowerCase()==='l'&&!e.target.closest('input,textarea,select')){e.preventDefault();setSidebarOpen(p=>!p);}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);},[]);
+      const toast=(msg,type='success')=>{const id=genId();setToasts(p=>[...p,{id,msg,type}]);};
+      const rmToast=(id)=>setToasts(p=>p.filter(t=>t.id!==id));
+
+      const handleWheel=useCallback((e)=>{if(!viewportRef.current)return;if(e.altKey){e.preventDefault();setZoom(z=>Math.max(0,Math.min(100,z+(e.deltaY>0?-5:5))));}else if(e.shiftKey){e.preventDefault();viewportRef.current.scrollLeft+=e.deltaY;}},[]);
+      const handleMouseDown=useCallback((e)=>{if(!viewportRef.current||e.target.closest('.timeline-entry'))return;setIsDragging(true);setDragStart({x:e.clientX,y:e.clientY,scrollLeft:viewportRef.current.scrollLeft,scrollTop:viewportRef.current.scrollTop});},[]);
+      const handleMouseMove=useCallback((e)=>{if(!isDragging||!viewportRef.current)return;e.preventDefault();viewportRef.current.scrollLeft=dragStart.scrollLeft-(e.clientX-dragStart.x);viewportRef.current.scrollTop=dragStart.scrollTop-(e.clientY-dragStart.y);},[isDragging,dragStart]);
+      const handleMouseUp=useCallback(()=>{setIsDragging(false);},[]);
+      useEffect(()=>{document.addEventListener('mouseup',handleMouseUp);document.addEventListener('mousemove',handleMouseMove);return()=>{document.removeEventListener('mouseup',handleMouseUp);document.removeEventListener('mousemove',handleMouseMove);};},[handleMouseUp,handleMouseMove]);
+
+      const filtered=useMemo(()=>entries.filter(e=>{
+        const combo=e.catId+':'+(e.popId||'ipsy');
+        if(!visCombos.has(combo))return false;
+        if(e.catId==='research'){if(e.dataType&&!filters.dataType.has(e.dataType))return false;if(e.origin&&!filters.origin.has(e.origin))return false;if(e.pubStatus&&!filters.pubStatus.has(e.pubStatus))return false;}
+        if(e.catId==='surveys'&&e.status&&!filters.status.has(e.status))return false;
+        if(filters.startYear){const fs=toMonths(filters.startMonth||1,filters.startYear);const ee=e.endYear?toMonths(e.endMonth||12,e.endYear):toMonths(e.startMonth||12,e.startYear);if(ee<fs)return false;}
+        if(filters.endYear){const fe=toMonths(filters.endMonth||12,filters.endYear);const es=toMonths(e.startMonth||1,e.startYear);if(es>fe)return false;}
+        return true;
+      }),[entries,visCombos,filters]);
+
+      const bounds=useMemo(()=>{
+        const datedEntries=filtered.filter(e=>e.startYear);
+        if(datedEntries.length===0)return{minY:2014,maxY:NOW+2};
+        let minM=Infinity,maxM=-Infinity;
+        datedEntries.forEach(e=>{const s=toMonths(e.startMonth||1,e.startYear);const x=e.endYear?toMonths(e.endMonth||12,e.endYear):s;minM=Math.min(minM,s);maxM=Math.max(maxM,x);});
+        return{minY:Math.floor((minM-6)/12),maxY:Math.ceil((maxM+6)/12)};
+      },[filtered]);
+
+      const getWidth=()=>Math.max(800,(bounds.maxY-bounds.minY+1)*100*Math.pow(2,(zoom-50)/25));
+      const showMos=useMemo(()=>(bounds.maxY-bounds.minY+1)*Math.pow(2,(zoom-50)/25)<=3,[zoom,bounds]);
+      const dateToPx=(m,y)=>{const w=getWidth();const total=(bounds.maxY-bounds.minY+1)*12;const from=(y-bounds.minY)*12+(m||1)-1;return(from/total)*w;};
+      const markers=useMemo(()=>{const m=[];for(let y=bounds.minY;y<=bounds.maxY;y++){if(showMos){for(let mo=1;mo<=12;mo++)m.push({label:mo===1?''+y:MONTHS[mo].l,pos:dateToPx(mo,y),major:mo===1});}else m.push({label:''+y,pos:dateToPx(1,y),major:true});}return m;},[bounds,showMos,zoom]);
+
+      const LABEL_MAX_WIDTH=130,LINE_HEIGHT=15,POINT_LIFT=15,POINT_MARGIN=45;
+
+      const positioned=useMemo(()=>{
+        const above=[],below=[];
+        // Dynamic row heights based on spacing
+        const BASE_ROW_ABOVE=Math.round(50*spacingAbove);
+        const BASE_ROW_BELOW=Math.round(50*spacingBelow);
+        // Bar height scales with text size
+        const barHeightAbove=Math.round(24*textScale*Math.max(textScaleMilestones,textScaleProgramChanges));
+        const barHeightBelow=Math.round(24*textScale*textScaleBelow);
+        
+        filtered.forEach(e=>{
+          if(!e.startYear)return;
+          const cat=cats.find(c=>c.id===e.catId);if(!cat)return;
+          const pop=pops.find(p=>p.id===(e.popId||'ipsy'));
+          const startPx=dateToPx(e.startMonth||1,e.startYear);
+          const isPoint=!e.endYear;
+          const endPx=isPoint?startPx:dateToPx(e.endMonth||12,e.endYear);
+          let baseColor=e.colorOverride||(pop?pop.color:cat.color);
+          // Surveys and Program Changes use darker shade of population color
+          if((cat.id==='surveys'||cat.id==='program-changes')&&!e.colorOverride&&pop){baseColor=adjColor(pop.color,-40);}
+          // Patient Flow uses desaturated population color
+          if(cat.id==='patient-flow'&&!e.colorOverride&&pop){baseColor=desaturate(pop.color,0.5);}
+          let color=baseColor;
+          // Data type modifies the tint of the population color
+          if(cat.id==='research'&&e.dataType&&!e.colorOverride){if(e.dataType==='post-hoc')color=adjColor(baseColor,-25);else if(e.dataType==='patient-contact')color=adjColor(baseColor,25);}
+          if(cat.id==='surveys'&&e.status&&!e.colorOverride){if(e.status==='completed')color=adjColor(baseColor,-15);else if(e.status==='planned')color=adjColor(baseColor,25);}
+          const pubYear=e.pubYear||e.startYear;
+          let labelText=e.title;
+          if(cat.id==='research'){labelText=labelMode==='author'?formatAuthorCite(e.authors,pubYear,e.pubStatus)+(e.num?' N='+e.num:''):(e.abbrevTitle||abbreviateTitle(e.title));}
+          const labelLines=estimateLines(labelText,LABEL_MAX_WIDTH);
+          const labelHeight=labelLines*LINE_HEIGHT+8;
+          const isAbove=cat.pos==='above';
+          const baseRowHeight=isAbove?BASE_ROW_ABOVE:BASE_ROW_BELOW;
+          const barHeight=isAbove?barHeightAbove:barHeightBelow;
+          const rowHeight=isPoint?Math.max(baseRowHeight,labelHeight+28):baseRowHeight;
+          const stackOrder=cat.stackOrder||0;
+          // Calculate label width for collision detection
+          // For left/right labels, CSS max-width is 200px, so use that as the cap
+          // Add some buffer for the actual text rendering
+          const estimatedWidth=labelText.length*7;
+          const labelWidth=Math.min(estimatedWidth,200);
+          const p={...e,cat,pop,startPx,endPx,width:isPoint?20:Math.max(endPx-startPx,40),isPoint,color,isExternal:e.origin==='external',labelText,labelLines,labelHeight,rowHeight,stackOrder,labelWidth,barHeight};
+          if(isAbove)above.push(p);else below.push(p);
+        });
+
+        const stack=(arr,defaultRowHeight,labelPos,hPadding)=>{
+          if(arr.length===0)return[];
+          const out=[],rows=[],rowHeights=[];
+          
+          // Categorize entries into groups
+          // 1. Periods (non-points) - closest to timeline
+          // 2. Points (diamonds) - below periods
+          // 3. Bottom priority with tiebreaker <=5 - with the points
+          // 4. Bottom priority with tiebreaker >5 or no tiebreaker - furthest from timeline
+          const periods=arr.filter(e=>!e.isPoint&&e.stackPriority!=='bottom');
+          const points=arr.filter(e=>e.isPoint&&e.stackPriority!=='bottom');
+          const bottomWithPoints=arr.filter(e=>e.stackPriority==='bottom'&&e.stackTiebreaker&&e.stackTiebreaker<=5);
+          const bottomFar=arr.filter(e=>e.stackPriority==='bottom'&&(!e.stackTiebreaker||e.stackTiebreaker>5));
+          
+          // Sort helper
+          const sortGroup=(items)=>items.sort((a,b)=>{
+            if(a.stackOrder!==b.stackOrder)return a.stackOrder-b.stackOrder;
+            if(a.stackPriority==='top'&&b.stackPriority!=='top')return 1;
+            if(b.stackPriority==='top'&&a.stackPriority!=='top')return -1;
+            const aTie=a.stackTiebreaker||999;const bTie=b.stackTiebreaker||999;
+            if(aTie!==bTie)return aTie-bTie;
+            return a.startPx-b.startPx;
+          });
+          
+          sortGroup(periods);
+          sortGroup(points);
+          sortGroup(bottomWithPoints);
+          sortGroup(bottomFar);
+          
+          const getEntryBounds=(entry)=>{
+            if(entry.isPoint){
+              // For horizontal labels (left/right), include label width + padding in bounds
+              const effectiveLabelWidth=Math.max(entry.labelWidth,80)+25;
+              if(labelPos==='left')return{left:entry.startPx-effectiveLabelWidth,right:entry.startPx+25};
+              if(labelPos==='right')return{left:entry.startPx-5,right:entry.startPx+effectiveLabelWidth+5};
+              // For vertical labels (above/below), labels are centered above/below diamond
+              // Use configurable horizontal padding
+              const halfLabelWidth=entry.labelWidth/2+hPadding;
+              return{left:entry.startPx-halfLabelWidth,right:entry.startPx+halfLabelWidth};
+            }
+            const boxRight=entry.startPx+entry.width;
+            const labelRight=entry.startPx+Math.max(entry.width,entry.labelWidth+20);
+            return{left:entry.startPx,right:Math.max(boxRight+10,labelRight)};
+          };
+          
+          const placeInRows=(items,startRow)=>{
+            let maxUsedRow=startRow-1;
+            items.forEach(e=>{
+              let r=startRow,placed=false;
+              if(e.stackPriority==='top')r=Math.max(startRow,maxUsedRow+1);
+              while(!placed){
+                if(!rows[r]){rows[r]=[];rowHeights[r]=defaultRowHeight;}
+                const eBounds=getEntryBounds(e);
+                const conflict=rows[r].some(o=>{const oBounds=getEntryBounds(o);return!(eBounds.right<oBounds.left||eBounds.left>oBounds.right);});
+                // For vertical labels (above/below), use entry's rowHeight to account for label
+                // For horizontal labels (left/right), use defaultRowHeight since labels don't add vertical space
+                const useRowHeight=(labelPos==='above'||labelPos==='below')?Math.max(rowHeights[r],e.rowHeight):defaultRowHeight;
+                if(!conflict){rows[r].push(e);rowHeights[r]=useRowHeight;out.push({...e,row:r});maxUsedRow=Math.max(maxUsedRow,r);placed=true;}else r++;
+              }
+            });
+            return maxUsedRow;
+          };
+          
+          // Place periods first (starting at row 0)
+          let lastPeriodRow=placeInRows(periods,0);
+          
+          // Place points and bottomWithPoints after periods
+          const pointStartRow=lastPeriodRow>=0?lastPeriodRow+1:0;
+          let lastPointRow=placeInRows([...points,...bottomWithPoints],pointStartRow);
+          
+          // Place bottomFar items after everything else
+          if(bottomFar.length>0){
+            const bottomStartRow=Math.max(lastPeriodRow,lastPointRow)>=0?Math.max(lastPeriodRow,lastPointRow)+1:0;
+            placeInRows(bottomFar,bottomStartRow);
+          }
+          
+          const maxRow=Object.keys(rows).length>0?Math.max(...Object.keys(rows).map(Number)):0;
+          const rowPositions=[0];for(let i=0;i<=maxRow;i++)rowPositions.push(rowPositions[i]+(rowHeights[i]||defaultRowHeight));
+          return out.map(e=>({...e,rowPos:rowPositions[e.row],rowHeight:rowHeights[e.row]||defaultRowHeight,totalHeight:rowPositions[rowPositions.length-1]}));
+        };
+        const aboveResult=stack(above,Math.round(50*spacingAbove),diamondLabelAbove,hPaddingAbove),belowResult=stack(below,Math.round(50*spacingBelow),diamondLabelBelow,hPaddingBelow);
+        return{above:aboveResult,below:belowResult,aboveHeight:aboveResult.length>0?aboveResult[0].totalHeight+30+POINT_LIFT:50,belowHeight:belowResult.length>0?belowResult[0].totalHeight+30:50};
+      },[filtered,cats,pops,zoom,bounds,labelMode,spacingAbove,spacingBelow,hPaddingAbove,hPaddingBelow,textScale,textScaleMilestones,textScaleProgramChanges,textScaleBelow,diamondLabelAbove,diamondLabelBelow]);
+
+      const totalHeight=positioned.aboveHeight+positioned.belowHeight+100;
+      const getCatTextScale=(catId)=>{if(catId==='milestones')return textScaleMilestones;if(catId==='program-changes')return textScaleProgramChanges;return textScaleBelow;};
+      const formatPatientFlow=(e)=>{const n=parseInt(e.num)||0;const afsl=parseInt(e.afsl)||0;const f3m=parseInt(e.followup3m)||0;let parts=[e.startYear];if(n)parts.push('N='+n);if(n&&afsl)parts.push('Afsl: '+afsl+' ('+Math.round(afsl/n*100)+'%)');else if(afsl)parts.push('Afsl: '+afsl);if(n&&f3m)parts.push('3M='+f3m+' ('+Math.round(f3m/n*100)+'%)');else if(f3m)parts.push('3M='+f3m);return parts.join(', ');};
+      const getLabel=(e,cat)=>{if(cat.id==='patient-flow')return formatPatientFlow(e);if(cat.id==='research'){const yr=e.pubYear||e.startYear;return labelMode==='author'?formatAuthorCite(e.authors,yr,e.pubStatus)+(e.num?' N='+e.num:''):(e.abbrevTitle||abbreviateTitle(e.title))+(e.num?' N='+e.num:'');}if(cat.id==='surveys')return e.title+(e.num?' N='+e.num:'');return e.title;};
+      const getFullLabel=(e,cat)=>{if(cat.id==='patient-flow')return formatPatientFlow(e);if(cat.id==='research'){const yr=e.pubYear||e.startYear;return e.title+'\n'+formatAuthorCite(e.authors,yr,e.pubStatus)+(e.num?' N='+e.num:'');}if(cat.id==='surveys')return e.title+(e.num?' N='+e.num:'');return e.title;};
+      const getPointLabel=(e,cat)=>{if(cat.id==='milestones'||cat.id==='program-changes')return e.title;if(cat.id==='research'){const yr=e.pubYear||e.startYear;return labelMode==='author'?formatAuthorCite(e.authors,yr,e.pubStatus):(e.abbrevTitle||abbreviateTitle(e.title))+(e.num?' N='+e.num:'');}if(cat.id==='surveys')return e.title+(e.num?' N='+e.num:'');return e.title;};
+      const showTooltip=(e,text,evt)=>{if(!e.isPoint)setTooltip({text,x:evt.clientX,y:evt.clientY});};
+      const hideTooltip=()=>setTooltip({text:null,x:0,y:0});
+
+      const toggleCombo=(catId,popId)=>setVisCombos(p=>{const n=new Set(p);const k=catId+':'+popId;if(n.has(k))n.delete(k);else n.add(k);return n;});
+      const toggleCatAll=(catId)=>setVisCombos(p=>{const n=new Set(p);const allOn=pops.every(pop=>n.has(catId+':'+pop.id));pops.forEach(pop=>{const k=catId+':'+pop.id;if(allOn)n.delete(k);else n.add(k);});return n;});
+      const togglePopAll=(popId)=>setVisCombos(p=>{const n=new Set(p);const allOn=cats.every(cat=>n.has(cat.id+':'+popId));cats.forEach(cat=>{const k=cat.id+':'+popId;if(allOn)n.delete(k);else n.add(k);});return n;});
+      const toggleFilter=(type,val)=>setFilters(p=>{const s=new Set(p[type]);if(s.has(val))s.delete(val);else s.add(val);return{...p,[type]:s};});
+      const setDateFilter=(k,v)=>setFilters(p=>({...p,[k]:v?parseInt(v):null}));
+      const setYearRange=(from,to)=>setFilters(p=>({...p,startYear:from,startMonth:from?1:null,endYear:to,endMonth:to?12:null}));
+      const dataYearRange=useMemo(()=>{const years=entries.filter(e=>e.startYear).map(e=>[e.startYear,e.endYear||e.startYear]).flat();if(years.length===0)return{min:2014,max:NOW+2};return{min:Math.min(...years),max:Math.max(...years)+1};},[entries]);
+      const resetFilters=()=>{const s=new Set();cats.forEach(c=>pops.forEach(p=>s.add(c.id+':'+p.id)));setVisCombos(s);setFilters({dataType:new Set(['post-hoc','patient-contact','no-data']),origin:new Set(['local','external']),status:new Set(['completed','ongoing','planned']),pubStatus:new Set(['published','unpublished','in-press','ongoing']),startYear:null,startMonth:null,endYear:null,endMonth:null});};
+
+      const saveEntry=(e)=>{if(editEntry){setEntries(p=>p.map(x=>x.id===e.id?e:x));toast('Entry updated');}else{setEntries(p=>[...p,e]);toast('Entry added');}setShowEntryForm(false);setEditEntry(null);};
+      const deleteEntry=(id)=>{if(confirm('Delete this entry?')){setEntries(p=>p.filter(e=>e.id!==id));setSelected(null);toast('Entry deleted');}};
+      const editEntryFn=(e)=>{setEditEntry(e);setShowEntryForm(true);setSelected(null);};
+      const saveCat=(c)=>{setCats(p=>{const ex=p.find(x=>x.id===c.id);if(ex)return p.map(x=>x.id===c.id?{...x,...c}:x);return[...p,c];});setVisCats(p=>new Set([...p,c.id]));toast('Category saved');};
+      const deleteCat=(id)=>{const c=cats.find(x=>x.id===id);if(c?.builtin){toast('Cannot delete built-in','error');return;}if(confirm('Delete category and entries?')){setCats(p=>p.filter(x=>x.id!==id));setEntries(p=>p.filter(e=>e.catId!==id));setVisCats(p=>{const n=new Set(p);n.delete(id);return n;});toast('Deleted');}};
+      const savePop=(p)=>{setPops(prev=>{const ex=prev.find(x=>x.id===p.id);if(ex)return prev.map(x=>x.id===p.id?{...x,...p}:x);return[...prev,p];});setVisPops(prev=>new Set([...prev,p.id]));toast('Population saved');};
+      const deletePop=(id)=>{if(pops.length<=1){toast('Must have at least one population','error');return;}if(confirm('Delete this population?')){setPops(p=>p.filter(x=>x.id!==id));setEntries(p=>p.map(e=>e.popId===id?{...e,popId:pops[0].id}:e));setVisPops(p=>{const n=new Set(p);n.delete(id);return n;});toast('Deleted');}};
+
+      const serialize=()=>({v:3,cats,pops,entries,visCombos:Array.from(visCombos),filters:{...filters,dataType:Array.from(filters.dataType),origin:Array.from(filters.origin),status:Array.from(filters.status),pubStatus:Array.from(filters.pubStatus)},zoom,labelMode,theme,mode,sidebarOpen,textScale,textScaleMilestones,textScaleProgramChanges,textScaleBelow,spacingAbove,spacingBelow,hPaddingAbove,hPaddingBelow,diamondLabelAbove,diamondLabelBelow});
+      const applyData=(d)=>{if(d.cats){const loadedCatIds=new Set(d.cats.map(c=>c.id));const mergedCats=[...d.cats];DEFAULT_CATS.forEach(dc=>{if(!loadedCatIds.has(dc.id))mergedCats.push(dc);});setCats(mergedCats);}if(d.pops)setPops(d.pops);else setPops(DEFAULT_POPS);if(d.entries)setEntries(d.entries);if(d.visCombos)setVisCombos(new Set(d.visCombos));else if(d.visCats&&d.visPops){const s=new Set();d.visCats.forEach(c=>d.visPops.forEach(p=>s.add(c+':'+p)));setVisCombos(s);}else{const s=new Set();(d.cats||DEFAULT_CATS).forEach(c=>(d.pops||DEFAULT_POPS).forEach(p=>s.add(c.id+':'+p.id)));setVisCombos(s);}if(d.filters)setFilters({...d.filters,dataType:new Set(d.filters.dataType||['post-hoc','patient-contact','no-data']),origin:new Set(d.filters.origin||['local','external']),status:new Set(d.filters.status||['completed','ongoing','planned']),pubStatus:new Set(d.filters.pubStatus||['published','unpublished','in-press','ongoing'])});if(d.zoom)setZoom(d.zoom);if(d.labelMode)setLabelMode(d.labelMode);if(d.theme)setTheme(d.theme);if(d.mode)setMode(d.mode);if(d.sidebarOpen!==undefined)setSidebarOpen(d.sidebarOpen);if(d.textScale)setTextScale(d.textScale);if(d.textScaleMilestones)setTextScaleMilestones(d.textScaleMilestones);else if(d.textScaleAbove)setTextScaleMilestones(d.textScaleAbove);if(d.textScaleProgramChanges)setTextScaleProgramChanges(d.textScaleProgramChanges);else if(d.textScaleAbove)setTextScaleProgramChanges(d.textScaleAbove);if(d.textScaleBelow)setTextScaleBelow(d.textScaleBelow);if(d.spacingAbove)setSpacingAbove(d.spacingAbove);if(d.spacingBelow)setSpacingBelow(d.spacingBelow);if(d.hPaddingAbove!==undefined)setHPaddingAbove(d.hPaddingAbove);if(d.hPaddingBelow!==undefined)setHPaddingBelow(d.hPaddingBelow);if(d.diamondLabelAbove)setDiamondLabelAbove(d.diamondLabelAbove);if(d.diamondLabelBelow)setDiamondLabelBelow(d.diamondLabelBelow);setSelected(null);};
+      const doSave=()=>{const data=serialize();const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='timeline-'+new Date().toISOString().split('T')[0]+'.json';a.click();URL.revokeObjectURL(url);toast('Saved');try{localStorage.setItem('timeline-auto',JSON.stringify(data));}catch{}};
+      const loadFromFile=(file)=>{if(!file)return;const r=new FileReader();r.onload=(e)=>{try{applyData(JSON.parse(e.target.result));setSource({type:'local',stamp:null});setUpdateAvailable(null);toast('Loaded');}catch{toast('Load failed','error');}};r.readAsText(file);};
+      const doLoad=(ev)=>{loadFromFile(ev.target.files?.[0]);ev.target.value='';};
+      // Fetch the published timeline and return {data,stamp}, or null if unavailable (e.g. file:// or 404).
+      const fetchDefaultTimeline=async()=>{try{const res=await fetch(DEFAULT_TIMELINE_URL+'?t='+Date.now(),{cache:'no-store'});if(!res.ok)throw new Error('HTTP '+res.status);const text=await res.text();const data=JSON.parse(text);return{data,stamp:stampOf(data,text)};}catch{return null;}};
+      const adoptPublished=(data,stamp)=>{applyData(data);setSource({type:'published',stamp});setUpdateAvailable(null);try{localStorage.removeItem(DISMISS_KEY);}catch{}};
+      const loadDefaultTimeline=async(silent)=>{const r=await fetchDefaultTimeline();if(!r){if(!silent)toast('Could not load '+DEFAULT_TIMELINE_URL,'error');return false;}adoptPublished(r.data,r.stamp);if(!silent)toast('Loaded published timeline');return true;};
+      const askLoadDefault=()=>{if(confirm('Replace the current timeline with the published version?\n\nAny unsaved changes will be lost.'))loadDefaultTimeline(false);};
+      // Only runs when the user is actually viewing the published timeline.
+      const checkForUpdate=async(currentStamp)=>{const r=await fetchDefaultTimeline();if(!r||!r.stamp||r.stamp===currentStamp)return;let dismissed=null;try{dismissed=localStorage.getItem(DISMISS_KEY);}catch{}if(dismissed===r.stamp)return;setUpdateAvailable(r);};
+      const applyUpdate=()=>{if(!updateAvailable)return;if(!confirm('Load the updated published timeline?\n\nAny changes you have made to this timeline will be lost.'))return;adoptPublished(updateAvailable.data,updateAvailable.stamp);toast('Updated to latest published timeline');};
+      const dismissUpdate=()=>{if(updateAvailable){try{localStorage.setItem(DISMISS_KEY,updateAvailable.stamp);}catch{}}setUpdateAvailable(null);};
+      const clearTimeline=()=>{if(!confirm('Clear the timeline and start a new, empty one?\n\nAny unsaved changes will be lost.'))return;setEntries([]);setCats(DEFAULT_CATS);setPops(DEFAULT_POPS);const s=new Set();DEFAULT_CATS.forEach(c=>DEFAULT_POPS.forEach(p=>s.add(c.id+':'+p.id)));setVisCombos(s);setSelected(null);resetFilters();setSource({type:'local',stamp:null});setUpdateAvailable(null);toast('Timeline cleared');};
+      const handleFileDragOver=(e)=>{e.preventDefault();e.stopPropagation();if(e.dataTransfer.types.includes('Files'))setIsFileDragOver(true);};
+      const handleFileDragLeave=(e)=>{e.preventDefault();e.stopPropagation();setIsFileDragOver(false);};
+      const handleFileDrop=(e)=>{e.preventDefault();e.stopPropagation();setIsFileDragOver(false);const file=e.dataTransfer.files?.[0];if(file&&file.name.endsWith('.json'))loadFromFile(file);else if(file)toast('Please drop a .json file','error');};
+      const doExport=async()=>{if(!wrapperRef.current)return;try{const margin=50;let minX=Infinity,maxX=-Infinity;const allEntries=[...positioned.above,...positioned.below];if(allEntries.length===0){toast('No entries to export','error');return;}allEntries.forEach(e=>{let left,right;if(e.isPoint){const isAbove=e.cat.pos==='above';const labelPos=isAbove?diamondLabelAbove:diamondLabelBelow;const labelW=Math.max(e.labelWidth,130);if(labelPos==='left'){left=e.startPx-labelW-40;right=e.startPx+40;}else if(labelPos==='right'){left=e.startPx-20;right=e.startPx+labelW+60;}else{left=e.startPx-labelW/2-20;right=e.startPx+labelW/2+40;}}else{left=e.startPx;right=e.startPx+Math.max(e.width,e.labelWidth+40,200);}minX=Math.min(minX,left);maxX=Math.max(maxX,right);});minX=Math.max(0,minX-20);maxX=maxX+40;const bgColor=mode==='light'?'#FAF9F6':'#0f1419';const exportContainer=document.createElement('div');exportContainer.style.position='absolute';exportContainer.style.left='-9999px';exportContainer.style.background=bgColor;exportContainer.style.padding=margin+'px';exportContainer.style.width=(maxX-minX+margin*2)+'px';exportContainer.style.height=(totalHeight+margin*2)+'px';exportContainer.style.overflow='hidden';const clone=wrapperRef.current.cloneNode(true);clone.style.transform='translateX('+(-minX)+'px)';clone.style.width=(maxX+100)+'px';exportContainer.appendChild(clone);document.body.appendChild(exportContainer);const canvas=await html2canvas(exportContainer,{backgroundColor:bgColor,scale:2,width:maxX-minX+margin*2,height:totalHeight+margin*2});document.body.removeChild(exportContainer);const url=canvas.toDataURL('image/png');const a=document.createElement('a');a.href=url;a.download='timeline-'+new Date().toISOString().split('T')[0]+'.png';a.click();toast('Exported');}catch(err){console.error(err);toast('Export failed','error');}};
+
+      // On first visit (no saved session) load the timeline shipped with the site.
+      // On later visits restore whatever was last open, and — only if that was the
+      // published timeline — quietly check whether a newer revision has been pushed.
+      useEffect(()=>{const saved=localStorage.getItem('timeline-auto');if(saved){try{applyData(JSON.parse(saved));}catch{}let src={type:'local',stamp:null};try{const s=localStorage.getItem(SOURCE_KEY);if(s)src=JSON.parse(s);}catch{}setSource(src);setHydrated(true);if(src.type==='published')checkForUpdate(src.stamp);return;}loadDefaultTimeline(true).then(()=>setHydrated(true));},[]);
+      useEffect(()=>{if(!hydrated)return;try{localStorage.setItem(SOURCE_KEY,JSON.stringify(source));}catch{}},[hydrated,source]);
+      // Auto-save the working session (debounced). Only after initial load, so we never clobber it.
+      useEffect(()=>{if(!hydrated)return;const t=setTimeout(()=>{try{localStorage.setItem('timeline-auto',JSON.stringify(serialize()));}catch{}},600);return()=>clearTimeout(t);},[hydrated,cats,pops,entries,visCombos,filters,zoom,labelMode,theme,mode,sidebarOpen,textScale,textScaleMilestones,textScaleProgramChanges,textScaleBelow,spacingAbove,spacingBelow,hPaddingAbove,hPaddingBelow,diamondLabelAbove,diamondLabelBelow]);
+      const clickTimeline=(e)=>{if(!e.target.closest('.timeline-entry'))setSelected(null);};
+
+      return (
+        <div style={{display:'flex',flexDirection:'column',height:'100vh',overflow:'hidden'}} onDragOver={handleFileDragOver} onDragLeave={handleFileDragLeave} onDrop={handleFileDrop}>
+          {isFileDragOver&&<div className="file-drop-overlay"><div className="file-drop-overlay-content"><h3>Drop Timeline File</h3><p>Release to load your .json timeline</p></div></div>}
+          {updateAvailable&&<div className="update-banner"><span className="update-banner-text">An updated version of the published timeline is available.</span><button className="update-banner-btn" onClick={applyUpdate}>Load update</button><button className="update-banner-btn ghost" onClick={dismissUpdate}>Dismiss</button></div>}
+          <header className="header">
+            <div className="header-left"><h1 className="logo">Timeline Visualizer</h1></div>
+            <div className="header-center"><div className="view-toggle"><span className="view-toggle-label">Papers:</span><button className={'view-toggle-btn '+(labelMode==='author'?'active':'')} onClick={()=>setLabelMode('author')}>Author (Year)</button><button className={'view-toggle-btn '+(labelMode==='title'?'active':'')} onClick={()=>setLabelMode('title')}>Title</button></div><div className="zoom-control"><span className="text-scale-label">Zoom</span><button className="btn-icon" onClick={()=>setZoom(Math.max(0,zoom-10))}>−</button><input type="range" className="zoom-slider" min="0" max="100" value={zoom} onChange={e=>setZoom(parseInt(e.target.value))}/><button className="btn-icon" onClick={()=>setZoom(Math.min(100,zoom+10))}>+</button><span className="zoom-label">{Math.round(Math.pow(2,(zoom-50)/25)*100)}%</span></div><div className="text-scale-control"><span className="text-scale-label">Text</span><button className="btn-icon" onClick={()=>setTextScale(s=>Math.max(0.5,s-0.1))}>−</button><input type="range" className="text-scale-slider" min="50" max="150" value={Math.round(textScale*100)} onChange={e=>setTextScale(parseInt(e.target.value)/100)}/><button className="btn-icon" onClick={()=>setTextScale(s=>Math.min(1.5,s+0.1))}>+</button><span className="zoom-label">{Math.round(textScale*100)}%</span></div></div>
+            <div className="header-actions">
+              <button className="btn btn-primary" onClick={()=>{setEditEntry(null);setShowEntryForm(true);}}>+ Add Entry</button>
+              <button className={'btn-icon '+(showTable?'active':'')} onClick={()=>setShowTable(!showTable)} title="Table">☰</button>
+              <button className={'btn-icon '+(showSettings?'active':'')} onClick={()=>setShowSettings(!showSettings)} title="Settings">⚙</button>
+              <button className="btn btn-secondary" onClick={()=>fileRef.current?.click()}>↑ Load</button>
+              <button className="btn btn-secondary" onClick={doSave}>↓ Save</button>
+              <button className="btn btn-secondary" onClick={doExport}>⎙ Export</button>
+              <input ref={fileRef} type="file" accept=".json" className="hidden-input" onChange={doLoad}/>
+            </div>
+          </header>
+          <div className="main-container">
+            <aside className={'left-sidebar '+(sidebarOpen?'':'collapsed')}>
+              <div className="sidebar-section"><h3 className="sidebar-title">Legend</h3><div style={{display:'grid',gridTemplateColumns:'auto repeat('+pops.length+', 1fr)',gap:4,fontSize:'0.7rem',marginBottom:12}}><div></div>{pops.map(p=>{const allOn=cats.every(c=>visCombos.has(c.id+':'+p.id));const someOn=cats.some(c=>visCombos.has(c.id+':'+p.id));return(<div key={p.id} style={{textAlign:'center',fontWeight:500,cursor:'pointer',opacity:someOn?1:0.4}} onClick={()=>togglePopAll(p.id)} title={'Toggle all '+p.name}>{p.name.length>12?p.name.substring(0,10)+'…':p.name}</div>);})}{cats.map(c=>{const isPoint=c.pointOnly;const isDark=c.id==='surveys'||c.id==='program-changes';const isDesat=c.id==='patient-flow';const allOn=pops.every(p=>visCombos.has(c.id+':'+p.id));const someOn=pops.some(p=>visCombos.has(c.id+':'+p.id));return(<React.Fragment key={c.id}><div style={{display:'flex',alignItems:'center',gap:6,cursor:'pointer',opacity:someOn?1:0.4}} onClick={()=>toggleCatAll(c.id)} title={'Toggle all '+c.name}>{isPoint?<div style={{width:8,height:8,background:'var(--text-muted)',transform:'rotate(45deg)',borderRadius:1}}/>:<div style={{width:14,height:6,background:'var(--text-muted)',borderRadius:2}}/>}<span>{c.name}</span></div>{pops.map(p=>{const baseColor=isDesat?desaturate(p.color,0.5):isDark?adjColor(p.color,-40):p.color;const isOn=visCombos.has(c.id+':'+p.id);return(<div key={p.id} style={{display:'flex',justifyContent:'center',alignItems:'center',cursor:'pointer',padding:2}} onClick={()=>toggleCombo(c.id,p.id)} title={c.name+' × '+p.name}>{isPoint?<div style={{width:10,height:10,background:baseColor,transform:'rotate(45deg)',borderRadius:2,opacity:isOn?1:0.2,transition:'opacity 0.15s'}}/>:<div style={{width:'100%',height:8,background:baseColor,borderRadius:2,opacity:isOn?1:0.2,transition:'opacity 0.15s'}}/>}</div>);})}</React.Fragment>);})}</div><div className="legend-divider"/><div className="legend-subtitle">Style indicators</div><div className="legend-item" style={{cursor:'default',padding:'4px 10px'}}><div className="legend-shape"><div className="legend-shape-bar striped"/></div><span className="legend-label" style={{fontSize:'0.75rem'}}>External origin (striped)</span></div></div>
+              <div className="sidebar-section" style={{flex:1,overflowY:'auto'}}>
+                <h3 className="sidebar-title">Filters</h3>
+                <YearRangeSlider minYear={dataYearRange.min} maxYear={dataYearRange.max} fromYear={filters.startYear} toYear={filters.endYear} onChange={setYearRange}/>
+                <FilterGroup title="Data Type" options={[{v:'post-hoc',l:'Post hoc'},{v:'patient-contact',l:'Patient contact'},{v:'no-data',l:'No patient data'}]} filterSet={filters.dataType} onToggle={v=>toggleFilter('dataType',v)}/>
+                <FilterGroup title="Origin" options={[{v:'local',l:'Local'},{v:'external',l:'External'}]} filterSet={filters.origin} onToggle={v=>toggleFilter('origin',v)}/>
+                <FilterGroup title="Publication Status" options={[{v:'published',l:'Published'},{v:'unpublished',l:'Unpublished'},{v:'in-press',l:'In Press'},{v:'ongoing',l:'Ongoing'}]} filterSet={filters.pubStatus} onToggle={v=>toggleFilter('pubStatus',v)}/>
+                <FilterGroup title="Survey Status" options={[{v:'completed',l:'Completed'},{v:'ongoing',l:'Ongoing'},{v:'planned',l:'Planned'}]} filterSet={filters.status} onToggle={v=>toggleFilter('status',v)}/>
+                <button className="btn btn-secondary" style={{width:'100%'}} onClick={resetFilters}>Reset Filters</button>
+              </div>
+            </aside>
+            <div className="sidebar-toggle" onClick={()=>setSidebarOpen(p=>!p)}><span className="sidebar-toggle-arrow">{sidebarOpen?'◀':'▶'}</span><span className="sidebar-toggle-shortcut">L</span></div>
+            {showTable?(<TableView entries={filtered} cats={cats} pops={pops} onSelect={(e)=>{setSelected(e);setShowTable(false);}}/>):(
+              <div className="timeline-container">
+                <div className={'timeline-viewport '+(isDragging?'dragging':'')} ref={viewportRef} onClick={clickTimeline} onWheel={handleWheel} onMouseDown={handleMouseDown}>
+                  <div className="timeline-content" style={{height:totalHeight+80,width:getWidth()+40,paddingTop:40,paddingBottom:40}}>
+                    {filtered.filter(e=>e.startYear).length===0?(<div className="empty-state"><h3 className="empty-state-title">No entries to display</h3><p className="empty-state-text">Add entries to build your timeline.</p><button className="btn btn-primary" onClick={()=>{setEditEntry(null);setShowEntryForm(true);}}>+ Add Entry</button></div>):(
+                      <div className="timeline-wrapper" style={{width:getWidth(),height:totalHeight}} ref={wrapperRef}>
+                        <div className="entries-above" style={{height:positioned.aboveHeight,top:0,bottom:'auto'}}>
+                          {positioned.above.map(e=>(<React.Fragment key={e.id}>
+                            {e.isPoint&&<div className="point-connector" style={{left:e.startPx+10,bottom:0,height:e.rowPos+POINT_LIFT+10}}/>}
+                            {e.isPoint&&<div className={'point-label point-label-'+diamondLabelAbove} style={{left:e.startPx+(diamondLabelAbove==='right'?20:10),bottom:diamondLabelAbove==='above'?e.rowPos+POINT_LIFT+28:e.rowPos+POINT_LIFT+10,fontSize:`calc(0.7rem * var(--auto-text-scale, 1) * ${textScale} * ${getCatTextScale(e.cat.id)})`,transform:diamondLabelAbove==='left'?'translateX(-100%) translateY(50%)':diamondLabelAbove==='right'?'translateY(50%)':undefined}}>{getPointLabel(e,e.cat)}</div>}
+                            <div className={'timeline-entry '+(e.isPoint?'point ':'')+(e.isExternal?'external ':'')+(selected?.id===e.id?'selected':'')} style={{left:e.startPx,bottom:e.rowPos+POINT_LIFT,width:e.isPoint?undefined:e.width,height:e.isPoint?undefined:e.barHeight,backgroundColor:e.color,'--entry-text-scale':getCatTextScale(e.cat.id)}} onClick={(ev)=>{ev.stopPropagation();setSelected(e);}} onMouseEnter={(ev)=>showTooltip(e,getFullLabel(e,e.cat),ev)} onMouseLeave={hideTooltip}><span className="entry-label">{getLabel(e,e.cat)}</span></div>
+                          </React.Fragment>))}
+                        </div>
+                        <div className="timeline-track" style={{top:positioned.aboveHeight+18}}><div className="timeline-markers" style={{position:'absolute',top:-24,left:0,right:0}}>{markers.map((m,i)=><div key={i} className={'timeline-marker '+(m.major?'major':'')} style={{left:m.pos}}><div className="timeline-marker-line"/><span className="timeline-marker-label">{m.label}</span></div>)}</div></div>
+                        <div className="entries-below" style={{height:positioned.belowHeight,top:positioned.aboveHeight+40,bottom:'auto'}}>
+                          {positioned.below.map(e=>(<React.Fragment key={e.id}>
+                            {e.isPoint&&<div className="point-connector" style={{left:e.startPx+10,top:0,height:e.rowPos+10}}/>}
+                            <div className={'timeline-entry '+(e.isPoint?'point ':'')+(e.isExternal?'external ':'')+(selected?.id===e.id?'selected':'')} style={{left:e.startPx,top:e.rowPos+10,width:e.isPoint?undefined:e.width,height:e.isPoint?undefined:e.barHeight,backgroundColor:e.color,'--entry-text-scale':getCatTextScale(e.cat.id)}} onClick={(ev)=>{ev.stopPropagation();setSelected(e);}} onMouseEnter={(ev)=>showTooltip(e,getFullLabel(e,e.cat),ev)} onMouseLeave={hideTooltip}><span className="entry-label">{getLabel(e,e.cat)}</span></div>
+                            {e.isPoint&&<div className={'point-label point-label-'+diamondLabelBelow} style={{left:e.startPx+(diamondLabelBelow==='right'?20:10),top:diamondLabelBelow==='below'?e.rowPos+38:e.rowPos+20,fontSize:`calc(0.7rem * var(--auto-text-scale, 1) * ${textScale} * ${getCatTextScale(e.cat.id)})`}}>{getPointLabel(e,e.cat)}</div>}
+                          </React.Fragment>))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+            <DetailSidebar entry={selected} cat={selected?cats.find(c=>c.id===selected.catId):null} pops={pops} open={!!selected} onClose={()=>setSelected(null)} onEdit={editEntryFn} onDelete={deleteEntry}/>
+          </div>
+          <Modal open={showEntryForm} onClose={()=>{setShowEntryForm(false);setEditEntry(null);}} title={editEntry?'Edit Entry':'New Entry'} footer={<><button className="btn btn-secondary" onClick={()=>{setShowEntryForm(false);setEditEntry(null);}}>Cancel</button><button className="btn btn-primary" onClick={()=>formRef.current?.submit()}>{editEntry?'Update':'Add'}</button></>}><EntryForm ref={formRef} entry={editEntry} cats={cats} pops={pops} onSave={saveEntry}/></Modal>
+          <Modal open={showSettings} onClose={()=>setShowSettings(false)} title="Settings" large draggable resizable size={settingsSize} onResize={setSettingsSize} position={settingsPos} onMove={setSettingsPos}><SettingsPanel cats={cats} pops={pops} onSaveCat={saveCat} onDeleteCat={deleteCat} onSavePop={savePop} onDeletePop={deletePop} theme={theme} setTheme={setTheme} mode={mode} setMode={setMode} textScaleMilestones={textScaleMilestones} setTextScaleMilestones={setTextScaleMilestones} textScaleProgramChanges={textScaleProgramChanges} setTextScaleProgramChanges={setTextScaleProgramChanges} textScaleBelow={textScaleBelow} setTextScaleBelow={setTextScaleBelow} spacingAbove={spacingAbove} setSpacingAbove={setSpacingAbove} spacingBelow={spacingBelow} setSpacingBelow={setSpacingBelow} hPaddingAbove={hPaddingAbove} setHPaddingAbove={setHPaddingAbove} hPaddingBelow={hPaddingBelow} setHPaddingBelow={setHPaddingBelow} diamondLabelAbove={diamondLabelAbove} setDiamondLabelAbove={setDiamondLabelAbove} diamondLabelBelow={diamondLabelBelow} setDiamondLabelBelow={setDiamondLabelBelow} onLoadDefault={askLoadDefault} onClearTimeline={clearTimeline} sourceType={source.type}/></Modal>
+          <Tooltip text={tooltip.text} x={tooltip.x} y={tooltip.y}/>
+          <div className="toast-container">{toasts.map(t=><Toast key={t.id} msg={t.msg} type={t.type} onClose={()=>rmToast(t.id)}/>)}</div>
+        </div>
+      );
+    }
+    const root=ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App/>);
+  </script>
+</body>
+</html>
